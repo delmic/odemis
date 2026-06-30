@@ -26,6 +26,7 @@ Odemis. If not, see http://www.gnu.org/licenses/.
 import collections
 import logging
 import math
+from enum import Enum
 from typing import List
 
 import numpy
