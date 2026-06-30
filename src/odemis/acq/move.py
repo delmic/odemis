@@ -548,6 +548,7 @@ class MeteorPostureManager(MicroscopePostureManager):
                 Posture.FM_IMAGING: self._transform_from_fib_view_fm_to_fm,
                 Posture.FIB_IMAGING: self._transform_from_fib_view_fm_to_fib,
                 Posture.TRENCHING: self._transform_from_fib_view_fm_to_trenching,
+                Posture.SLM_IMAGING: self._transform_from_fib_view_fm_to_slm,
             },
             Posture.TRENCHING: {
                 Posture.FIB_VIEW_FM: self._transform_from_trenching_to_fib_view_fm,
