@@ -1517,6 +1517,14 @@ class MeteorPostureManager(MicroscopePostureManager):
         """Transform from trenching posture to SLM posture."""
         return self._transform_from_sem_to_slm(self._transform_from_trenching_to_sem(pos))
 
+    def _transform_from_slm_to_trenching(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from SLM posture to trenching posture."""
+        return self._transform_from_sem_to_trenching(self._transform_from_slm_to_sem(pos))
+
+    def _transform_from_trenching_to_slm(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from trenching posture to SLM posture."""
+        return self._transform_from_sem_to_slm(self._transform_from_trenching_to_sem(pos))
+
     def is_posture_switch_allowed(self, source_posture: Posture, target_posture: Posture) -> bool:
         """
         Check if it is allowed to move from source to target posture. This is a combination of availability of
