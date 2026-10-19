@@ -86,6 +86,7 @@ class PhotoDetectorLivePlugin(Plugin):
             detector,
             detector.data,
             main_data.ebeam,
+            l2=stctrl._get_lens2(detector),
             sstage=main_data.scan_stage,
             opm=main_data.opm,
             axis_map=axes,

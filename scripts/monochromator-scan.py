@@ -22,7 +22,7 @@ import logging
 import math
 import numpy
 from odemis import dataio, model
-from odemis.acq import stream, acqmng
+from odemis.acq import stream, acqmng, path
 import odemis.gui
 from odemis.gui.conf import get_acqui_conf
 from odemis.gui.model import TOOL_SPOT
@@ -38,18 +38,21 @@ from builtins import input
 logging.getLogger().setLevel(logging.INFO)  # put "DEBUG" level for more messages
 
 
-class MonochromatorScanStream(stream.Stream):
+class MonochromatorScanStream(stream.LargeAreaMixin, stream.Stream):
     """
     Stream that allows to acquire a spectrum by scanning the wavelength of a
     spectrograph and acquiring with a monochromator
     """
 
-    def __init__(self, name, detector, emitter, spectrograph, opm=None):
+    def __init__(self, name, detector, emitter, spectrograph, opm=None, l2=None):
         """
         name (string): user-friendly name of this stream
         detector (Detector): the monochromator
         emitter (Emitter): the emitter (eg: ebeam scanner)
         spectrograph (Actuator): the spectrograph
+        l2 (None or Actuator with "x" axis): lens 2 (aka "lens-switch"). If provided, it is
+          moved according to .largeArea (default False, so out of the optical path) during
+          the acquisition, as the optical path manager doesn't move lens 2 in "monochromator" mode.
         """
         self.name = model.StringVA(name)
 
@@ -58,6 +61,7 @@ class MonochromatorScanStream(stream.Stream):
         self._emitter = emitter
         self._sgr = spectrograph
         self._opm = opm
+        self._setup_large_area(l2)
 
         self.is_active = model.BooleanVA(False)
 
@@ -130,6 +134,9 @@ class MonochromatorScanStream(stream.Stream):
         self._emitter.resolution.value = (1, 1)  # Force one pixel only
         self._emitter.translation.value = self.emtTranslation.value
         self._emitter.dwellTime.value = dt
+
+        # The stream is never "active", so explicitly move lens 2 according to .largeArea
+        self._link_large_area()
 
         df.synchronizedOn(trig)
         df.subscribe(self._on_mchr_data)
@@ -208,6 +215,7 @@ class MonochromatorScanStream(stream.Stream):
             # In case it was stopped before the end
             df.unsubscribe(self._on_mchr_data)
             df.synchronizedOn(None)
+            self._unlink_large_area()
 
             future._acq_done.set()
 
@@ -227,6 +235,21 @@ class MonochromatorScanStream(stream.Stream):
         return True
 
 
+def _find_lens2(opm, detector: model.Detector):
+    """
+    :param opm: (OpticalPathManager or None)
+    :param detector: the monochromator
+    :return: (None or Actuator) lens 2, if present and on the optical path of the detector
+    """
+    try:
+        l2 = model.getComponent(role="lens-switch")
+    except LookupError:
+        return None
+    if "x" not in l2.axes or (opm and not opm.affects(l2.name, detector.name)):
+        return None
+    return l2
+
+
 def acquire_spec(wls, wle, res, dt, filename):
     """
     wls (float): start wavelength in m
@@ -244,7 +267,8 @@ def acquire_spec(wls, wle, res, dt, filename):
         sgrh = model.getComponent(role="spectrograph")
     except LookupError:
         sgrh = model.getComponent(role="spectrograph-dedicated")
-    opm = acq.path.OpticalPathManager(model.getMicroscope())
+    opm = path.OpticalPathManager(model.getMicroscope())
+    l2 = _find_lens2(opm, mchr)
 
     prev_dt = ebeam.dwellTime.value
     prev_res = ebeam.resolution.value
@@ -253,7 +277,7 @@ def acquire_spec(wls, wle, res, dt, filename):
     prev_wl = sgrh.position.value["wavelength"]
 
     # Create a stream for monochromator scan
-    mchr_s = MonochromatorScanStream("Spectrum", mchr, ebeam, sgrh, opm=opm)
+    mchr_s = MonochromatorScanStream("Spectrum", mchr, ebeam, sgrh, opm=opm, l2=l2)
     mchr_s.startWavelength.value = wls
     mchr_s.endWavelength.value = wle
     mchr_s.numberOfPixels.value = res
@@ -411,7 +435,8 @@ class MonoScanPlugin(Plugin):
 
         # Create a stream for monochromator scan
         self._mchr_s = MonochromatorScanStream("Spectrum", self.mchr, self.ebeam, self.sgrh,
-                                               opm=main_app.main_data.opm)
+                                               opm=main_app.main_data.opm,
+                                               l2=_find_lens2(main_app.main_data.opm, self.mchr))
 
         # The settings to be displayed in the dialog
         # Trick: we use the same VAs as the stream, so they are directly synchronised
