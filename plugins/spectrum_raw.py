@@ -34,6 +34,7 @@ import odemis.gui.conf.util as confutil
 import odemis.gui.model
 from odemis import model
 from odemis.acq.stream import (
+    LargeAreaMixin,
     PolarizedCCDSettingsStream,
     SEMCCDMDStream,
     TemporalSpectrumStream,
@@ -56,13 +57,20 @@ from odemis.model import (
 # Simulate a "Temporal Spectrum" stream... but with the time dimension being "unknown".
 # This allows Odemis to display directly the data (almost) correctly
 
-class SpectrumRawSettingsStream(PolarizedCCDSettingsStream):
+class SpectrumRawSettingsStream(LargeAreaMixin, PolarizedCCDSettingsStream):
 
-    def __init__(self, name, detector, dataflow, emitter, spectrometer, spectrograph, **kwargs):
+    def __init__(self, name, detector, dataflow, emitter, spectrometer, spectrograph, l2=None, **kwargs):
+        """
+        l2 (None or Actuator with "x" axis): lens 2 (aka "lens-switch"). If provided
+            and its positions can be determined, the .largeArea VA is available to select the
+            large-area (lens 2 active) mode. As the "spectral" optical path mode doesn't move
+            lens 2, it should be provided whenever lens 2 affects the detector.
+        """
         if "acq_type" not in kwargs:
             kwargs["acq_type"] = model.MD_AT_TEMPSPECTRUM
 
         super().__init__(name, detector, dataflow, emitter, **kwargs)
+        self._setup_large_area(l2)
 
         self.spectrometer = spectrometer
         self.spectrograph = spectrograph
@@ -168,6 +176,7 @@ class SpectrumRawSettingsStream(PolarizedCCDSettingsStream):
         super()._linkHwVAs()
         self.verticalBinning.subscribe(self._onBinning, init=True)
         self.horizontalBinning.subscribe(self._onBinning, init=True)
+        self._link_large_area()
 
     def _unlinkHwVAs(self):
         """
@@ -176,6 +185,7 @@ class SpectrumRawSettingsStream(PolarizedCCDSettingsStream):
         super()._unlinkHwVAs()
         self.verticalBinning.unsubscribe(self._onBinning)
         self.horizontalBinning.unsubscribe(self._onBinning)
+        self._unlink_large_area()
 
     def _onBinning(self, _=None):
         """
@@ -275,6 +285,11 @@ TemporalSpectrumStream.register(SpectrumRawSettingsStream)
 
 # Configuration/customization of the stream panel in the GUI
 SPECTRUM_RAW_CONFIG = OrderedDict((
+    ("largeArea", {
+        "control_type": odemis.gui.CONTROL_CHECK,
+        "label": "Large area",
+        "tooltip": "Use lens 2, to collect light from a larger area (~150 µm), at the cost of less signal.",
+    }),
     ("integrationTime", {
         "control_type": odemis.gui.CONTROL_SLIDER,
         "scale": "log",
@@ -416,6 +431,7 @@ class SpectrumRawPlugin(Plugin):
             main_data.ebeam,
             spectrometer,
             spectrograph,
+            l2=stctrl._get_lens2(main_data.ccd),
             analyzer=main_data.pol_analyzer,
             sstage=main_data.scan_stage,
             opm=main_data.opm,
