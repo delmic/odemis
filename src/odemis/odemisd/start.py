@@ -144,24 +144,6 @@ def get_notify_object():
     return notif
 
 
-def get_or_create_wx_app() -> "wx.App":
-    """
-    Return the current wx.App instance, or create a new one if none exists yet.
-
-    wx.App (and any window it owns) may only be created and destroyed on the
-    thread that first instantiated it (usually the actual process main
-    thread). Always calling wx.App() blindly would create a new instance
-    every time, which is both wasteful and, if done from a thread other than
-    the one that owns the existing app, unsafe.
-
-    :return: the (possibly newly created) wx.App singleton for this process
-    """
-    app = wx.App.Get()
-    if app is None:
-        app = wx.App()
-    return app
-
-
 def display_log(type, logfile):
     """
     Shows the most recent log containing the "possible" traceback of an error in the process/file specified.
@@ -206,7 +188,7 @@ def display_log(type, logfile):
                 failurele = i  # End of backtrace
                 break
 
-    app = get_or_create_wx_app()  # This variable is created to show the log_frame. Required even though it is unused.
+    app = wx.App()  # This variable is created to show the log_frame. Required even though it is unused.
 
     if failurelb is not None:
         if failurele is None:
@@ -265,7 +247,7 @@ class BackendStarter(object):
 
         # For displaying wx windows
         logging.debug("Creating app")
-        self._app = get_or_create_wx_app()
+        self._app = wx.App()
 
         self._nogui = nogui
 
@@ -654,7 +636,7 @@ def show_error_box(caption, message):
     caption (str): the window title
     message (str): the error text
     """
-    app = get_or_create_wx_app()
+    app = wx.App()
     box = wx.MessageDialog(None, message, caption, wx.OK | wx.ICON_ERROR | wx.CENTER)
     box.ShowModal() # Waits for the window to be closed
     app.Yield() # Hides the window
