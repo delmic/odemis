@@ -1904,9 +1904,9 @@ class MeteorTFS3PostureManager(MeteorTFS1PostureManager):
 
         self.postures = [Posture.SEM_IMAGING, Posture.FM_IMAGING]
         # These positions are "optional", and only used with Odemis advanced
-        if self._slm_available:
-            self.postures.append(Posture.SLM_IMAGING)
         if ODEMIS_ADVANCED_FLAG:
+            if self._slm_available:
+                self.postures.append(Posture.SLM_IMAGING)
             if model.MD_FAV_MILL_POS_ACTIVE in stage_md:
                 self.postures.append(Posture.MILLING)
             if model.MD_FAV_FIB_POS_ACTIVE in stage_md:
@@ -2461,10 +2461,10 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
 
         # Automatic conversion to sample-stage axes
         self.postures = [Posture.SEM_IMAGING, Posture.FM_IMAGING]
-        if self._slm_available:
-            self.postures.append(Posture.SLM_IMAGING)
         # The milling-related postures are only available with Odemis advanced
         if ODEMIS_ADVANCED_FLAG:
+            if self._slm_available:
+                self.postures.append(Posture.SLM_IMAGING)
             if model.MD_FAV_MILL_POS_ACTIVE in stage_md:
                 self.postures.append(Posture.MILLING)
                 self.postures.append(Posture.TRENCHING)
