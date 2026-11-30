@@ -186,6 +186,41 @@ class TestImgTransformation(unittest.TestCase):
         tile_md_pos = img_md.get_tile_md_pos((1, 1), (TILE_SIZE, TILE_SIZE), tile, origda)
         numpy.testing.assert_almost_equal(tile_md_pos, [0.00065225309200, -0.00051098638647])
 
+    def test_get_tile_md_pos_correction(self):
+        """
+        The rotation and pixel size corrections (*_COR) should be taken into account
+        when computing the tile position, otherwise the tiles are placed at a wrong position
+        (with an error depending on the zoom level and the tiles displayed).
+        The position correction should not be applied (it's applied later, when
+        merging the metadata of the tile).
+        """
+        TILE_SIZE = 256
+        BASE_MD_POS = (10e-6, 50e-6)
+        rot_cor = 0.15
+        pxs_cor = 1.07
+        orig_md = {
+            model.MD_POS: BASE_MD_POS,
+            model.MD_PIXEL_SIZE: (1e-6, 1e-6),
+            model.MD_ROTATION_COR: rot_cor,
+            model.MD_PIXEL_SIZE_COR: (pxs_cor, pxs_cor),
+            model.MD_POS_COR: (3e-6, -5e-6),
+        }
+        # Expected transformation: rotation = -rot_cor, pixel size * pxs_cor
+        rcos, rsin = math.cos(-rot_cor), math.sin(-rot_cor)
+        tmat = numpy.array([[rcos, -rsin], [rsin, rcos]]) @ numpy.array([[1e-6 * pxs_cor, 0],
+                                                                       [0, -1e-6 * pxs_cor]])
+        origda = model.DataArray(numpy.zeros((6 * TILE_SIZE, 10 * TILE_SIZE), numpy.uint8), orig_md)
+
+        for zoom in (0, 1, 2):
+            tile_md = dict(orig_md)
+            tile_md[model.MD_PIXEL_SIZE] = (1e-6 * 2 ** zoom, 1e-6 * 2 ** zoom)
+            tile = model.DataArray(numpy.zeros((TILE_SIZE, TILE_SIZE), numpy.uint8), tile_md)
+            for i in ((0, 0), (1, 0), (1, 1)):
+                tile_md_pos = img_md.get_tile_md_pos(i, (TILE_SIZE, TILE_SIZE), tile, origda)
+                # Tile center in pixels of the full resolution image, relative to its center
+                rel_px = (numpy.array(i) * TILE_SIZE + TILE_SIZE / 2) * 2 ** zoom - numpy.array([10, 6]) * TILE_SIZE / 2
+                exp_pos = numpy.array(BASE_MD_POS) + tmat @ rel_px
+                numpy.testing.assert_almost_equal(tile_md_pos, exp_pos)
 
 
 class TestApplyMdCorrections(unittest.TestCase):
