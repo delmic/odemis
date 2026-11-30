@@ -151,8 +151,12 @@ def get_tile_md_pos(i, tile_size, tileda, origda):
     # center of the tile relative to the center of the image
     tile_rel_to_img_center_pixels = tile_center_pixels - img_center
 
-    # calculate the transformation matrix
-    tmat = get_img_transformation_matrix(md)
+    # Transformation matrix, using the corrected rotation, shear and pixel size (*_COR),
+    # as the tile is displayed with these corrections. The position correction (MD_POS_COR)
+    # is not used here: it is applied later, on the metadata of the tile.
+    md_cor = dict(md)
+    apply_md_corrections(md_cor)
+    tmat = get_img_transformation_matrix(md_cor)
 
     # Converts the tile_rel_to_img_center_pixels array of coordinates to a 2 x 1 matrix
     # The numpy.array(array) function returns a 1 x 2 matrix, so .transpose() is called
@@ -198,8 +202,12 @@ def get_center_of_tiles(tiles, result_shape):
     dist_centers_tile_pixels = [ct - ci for ct, ci in zip(center_tile_pixel, center_image_pixel)]
     # converts the centers distance, so this variable can be multiplied by the transformation matrix
     dist_centers_tile_pixels = numpy.array(dist_centers_tile_pixels).transpose()
-    # transformation matrix
-    tmat = get_img_transformation_matrix(first_tile.metadata)
+    # Transformation matrix, using the corrected rotation, shear and pixel size (*_COR),
+    # in the same way as get_tile_md_pos(). The tiles displayed in the GUI already have the
+    # corrections applied, but the raw tiles merged by mergeTiles() do not.
+    tmd = dict(ft_md)
+    apply_md_corrections(tmd)
+    tmat = get_img_transformation_matrix(tmd)
     # distance of the centers converted to world coordinates
     dist_centers_w = tmat @ dist_centers_tile_pixels
     # convert the variable from a numpy.matrix to a numpy.array
