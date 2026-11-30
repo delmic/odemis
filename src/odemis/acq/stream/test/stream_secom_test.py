@@ -32,7 +32,7 @@ import numpy
 import odemis
 from odemis import model
 from odemis.acq import stream
-from odemis.util import testing, conversion, img
+from odemis.util import testing, conversion, img_md
 
 logging.basicConfig(format="%(asctime)s  %(levelname)-7s %(module)s:%(lineno)d %(message)s")
 logging.getLogger().setLevel(logging.DEBUG)
@@ -160,7 +160,7 @@ class SECOMTestCase(unittest.TestCase):
         self.assertFalse(self._image is None, "No image received after 2s")
 
         # Check the actual FoV matched the expected one
-        im_bbox = img.getBoundingBox(self._image)
+        im_bbox = img_md.get_bounding_box(self._image)
         im_fov = im_bbox[2] - im_bbox[0], im_bbox[3] - im_bbox[1]
         self.assertAlmostEqual(guessed_fov, im_fov)
 
@@ -186,7 +186,7 @@ class SECOMTestCase(unittest.TestCase):
         sems.is_active.value = False
         self.assertFalse(self._image is None, "No image received after 10s")
 
-        im_bbox = img.getBoundingBox(self._image)
+        im_bbox = img_md.get_bounding_box(self._image)
         im_fov = im_bbox[2] - im_bbox[0], im_bbox[3] - im_bbox[1]
         logging.info("Image has bounding box = %s => FoV = %s", im_bbox, im_fov)
         testing.assert_tuple_almost_equal(guessed_fov, im_fov)
@@ -361,7 +361,7 @@ class SECOMConfocalTestCase(unittest.TestCase):
         rgb = s1.image.value
         self.assertEqual(rgb.shape, exp_shape + (3,))
 
-        im_bbox = img.getBoundingBox(self._image)
+        im_bbox = img_md.get_bounding_box(self._image)
         im_fov = im_bbox[2] - im_bbox[0], im_bbox[3] - im_bbox[1]
         logging.info("Image has bounding box = %s => FoV = %s", im_bbox, im_fov)
         testing.assert_tuple_almost_equal(guessed_fov, im_fov)

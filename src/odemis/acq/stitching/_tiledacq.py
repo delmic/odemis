@@ -62,7 +62,7 @@ from odemis.acq.stream import (
     util,
 )
 from odemis.model import DataArray
-from odemis.util import img, linalg, rect_intersect
+from odemis.util import img, img_md, linalg, rect_intersect
 from odemis.util.focus import MeasureOpticalFocus
 from odemis.util.img import assembleZCube
 from odemis.util.linalg import generate_triangulation_points
@@ -291,7 +291,7 @@ class TiledAcquisitionTask(object):
         """
         if isinstance(sd, model.DataArray):
             # The actual FoV, as the data recorded it
-            im_bbox = img.getBoundingBox(sd)
+            im_bbox = img_md.get_bounding_box(sd)
             logging.debug("Bounding box of stream data: %s", im_bbox)
             return im_bbox[2] - im_bbox[0], im_bbox[3] - im_bbox[1]
         elif isinstance(sd, Stream):

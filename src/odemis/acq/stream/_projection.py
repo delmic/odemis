@@ -38,7 +38,7 @@ except ImportError:
     pass  # The projection using this module should never be instantiated then.
 
 from odemis import model
-from odemis.util import img, angleres
+from odemis.util import img, img_md, angleres
 from scipy import ndimage
 from odemis.model import MD_PIXEL_SIZE, MD_POL_EPHI, MD_POL_EX, MD_POL_EY, MD_POL_EZ, MD_POL_ETHETA, MD_POL_DS0, \
     MD_POL_S0, MD_POL_DOP, MD_POL_DOLP, MD_POL_UP
@@ -855,7 +855,7 @@ class RGBSpatialProjection(RGBProjection):
             # sets the mpp as the X axis of the pixel size of the full image
             mpp_rng = (ps[0], max_mpp)
             self.mpp = model.FloatContinuous(max_mpp, mpp_rng, setter=self._set_mpp)
-            full_rect = img.getBoundingBox(raw)
+            full_rect = img_md.get_bounding_box(raw)
             minx, miny, maxx, maxy = full_rect
             rect_range = ((minx, miny, minx, miny), (maxx, maxy, maxx, maxy))
             self.rect = model.TupleContinuous(full_rect, rect_range)
@@ -989,7 +989,7 @@ class RGBSpatialProjection(RGBProjection):
         """
         das = self.stream.raw[0]
         md = das.metadata.copy()
-        img.mergeMetadata(md)  # apply the corrections
+        img_md.apply_md_corrections(md)  # apply the corrections
         ps = md.get(model.MD_PIXEL_SIZE, (1e-6, 1e-6))
         pos = md.get(model.MD_POS, (0, 0))
         # Removes the center coordinates of the image. After that, rect will be centered on 0, 0

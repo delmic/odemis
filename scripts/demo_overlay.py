@@ -98,9 +98,9 @@ def main(args):
         iscale_xy = skew_md[model.MD_PIXEL_SIZE_COR]
         logging.debug("iscale: %s irot: %s ishear: %s iscale_xy: %s", iscale, irot, ishear, iscale_xy)
 
-        # md_1 = img.mergeMetadata(optical_image_1.metadata, correction_md)
-        # md_2 = img.mergeMetadata(optical_image_2.metadata, correction_md)
-        # md_3 = img.mergeMetadata(optical_image_3.metadata, correction_md)
+        # md_1 = img_md.apply_md_corrections(optical_image_1.metadata, correction_md)
+        # md_2 = img_md.apply_md_corrections(optical_image_2.metadata, correction_md)
+        # md_3 = img_md.apply_md_corrections(optical_image_3.metadata, correction_md)
         # optical_image_1.metadata.update(md_1)
         # optical_image_2.metadata.update(md_2)
         # optical_image_3.metadata.update(md_3)

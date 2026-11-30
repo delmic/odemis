@@ -53,7 +53,7 @@ from odemis.gui.conf import util as cutil
 from odemis.gui.model import TOOL_ROA, TOOL_RO_ANCHOR, TOOL_NONE, TabName
 from odemis.gui.plugin import Plugin, AcquisitionDialog
 from odemis.gui.util import call_in_wx_main, formats_to_wildcards
-from odemis.util import img
+from odemis.util import img_md
 from odemis.util.filename import guess_pattern, create_filename, update_counter
 import os.path
 
@@ -79,7 +79,7 @@ def get_ccd_md(ccd):
     # The only way to get the right info is to look at what metadata the
     # images will get
     md = copy.copy(ccd.getMetadata())
-    img.mergeMetadata(md)  # apply correction info from fine alignment
+    img_md.apply_md_corrections(md)  # apply correction info from fine alignment
 
     return md
 

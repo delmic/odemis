@@ -20,7 +20,7 @@ from typing import List, Tuple
 
 import numpy
 from odemis import model
-from odemis.util import img
+from odemis.util import img_md
 
 
 # Essentially, it's very straight-forward: FoV = max resolution * pixel size
@@ -79,7 +79,7 @@ def compute_camera_fov(comp):
         raise ValueError("Component %s doesn't have a shape" % (comp,))
 
     md = copy.copy(comp.getMetadata())
-    img.mergeMetadata(md)  # apply correction info from fine alignment
+    img_md.apply_md_corrections(md)  # apply correction info from fine alignment
     try:
         pxs = md[model.MD_PIXEL_SIZE]
     except KeyError:

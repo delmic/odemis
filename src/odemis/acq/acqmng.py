@@ -36,7 +36,7 @@ from odemis.acq import _futures
 from odemis.acq.stream import FluoStream, SEMCCDMDStream, SEMMDStream, SEMTemporalMDStream, \
     OverlayStream, OpticalStream, EMStream, ScannedFluoStream, ScannedFluoMDStream, \
     ScannedRemoteTCStream, ScannedTCSettingsStream
-from odemis.util import img, fluo, executeAsyncTask, almost_equal
+from odemis.util import img_md, fluo, executeAsyncTask, almost_equal
 import time
 import copy
 from odemis.model import prepare_to_listen_to_more_vas
@@ -647,10 +647,10 @@ class AcquisitionTask(object):
         for s, data in raw_data.items():
             if isinstance(s, OpticalStream):
                 for d in data:
-                    img.mergeMetadata(d.metadata, opt_cor_md)
+                    img_md.apply_md_corrections(d.metadata, opt_cor_md)
             elif isinstance(s, EMStream):
                 for d in data:
-                    img.mergeMetadata(d.metadata, sem_cor_md)
+                    img_md.apply_md_corrections(d.metadata, sem_cor_md)
 
         # add the stream name to the image if nothing yet
         for s, data in raw_data.items():

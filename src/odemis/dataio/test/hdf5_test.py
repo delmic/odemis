@@ -26,7 +26,7 @@ import numpy
 from odemis import model
 from odemis.acq.stream import POL_POSITIONS, POL_POSITIONS_RESULTS
 from odemis.dataio import hdf5
-from odemis.util import img
+from odemis.util import img_md
 import os
 import time
 import unittest
@@ -1178,7 +1178,7 @@ class TestHDF5IO(unittest.TestCase):
         # TODO: rdata and ldata don't have to be in the same order
         for i, im in enumerate(rdata):
             md = metadata[i].copy()
-            img.mergeMetadata(md)
+            img_md.apply_md_corrections(md)
             self.assertEqual(im.metadata[model.MD_DESCRIPTION], md[model.MD_DESCRIPTION])
             self.assertAlmostEqual(im.metadata[model.MD_POS][0], md[model.MD_POS][0])
             self.assertAlmostEqual(im.metadata[model.MD_POS][1], md[model.MD_POS][1])
@@ -1247,8 +1247,8 @@ class TestHDF5IO(unittest.TestCase):
         im = rdata[0]
         emd = metadata[0].copy()
         rmd = im.metadata
-        img.mergeMetadata(emd)
-        img.mergeMetadata(rmd)
+        img_md.apply_md_corrections(emd)
+        img_md.apply_md_corrections(rmd)
         self.assertEqual(rmd[model.MD_DESCRIPTION], emd[model.MD_DESCRIPTION])
         iwl = rmd[model.MD_IN_WL]  # nm
         self.assertTrue((emd[model.MD_IN_WL][0] <= iwl[0] and
@@ -1335,7 +1335,7 @@ class TestHDF5IO(unittest.TestCase):
 
         for i, im in enumerate(rdata):
             md = metadata[i].copy()
-            img.mergeMetadata(md)
+            img_md.apply_md_corrections(md)
             self.assertEqual(im.metadata[model.MD_DESCRIPTION], md[model.MD_DESCRIPTION])
             self.assertAlmostEqual(im.metadata[model.MD_POS][0], md[model.MD_POS][0])
             self.assertAlmostEqual(im.metadata[model.MD_POS][1], md[model.MD_POS][1])

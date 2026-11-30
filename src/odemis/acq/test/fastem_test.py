@@ -41,7 +41,7 @@ from odemis.acq.fastem import DEFAULT_PITCH, SETTINGS_SELECTION
 from odemis.gui.comp.fastem_roa import FastEMROA
 from odemis.gui.comp.overlay.shapes import EditableShape
 from odemis.gui.model.main_gui_data import FastEMMainGUIData
-from odemis.util import driver, get_polygon_bbox, img, is_point_in_rect, testing
+from odemis.util import driver, get_polygon_bbox, img_md, is_point_in_rect, testing
 
 # * TEST_NOHW = 1: connected to the simulator or not connected to anything
 # * TEST_NOHW = 0: connected to the real hardware, the backend should be running
@@ -145,7 +145,7 @@ class TestFASTEMOverviewAcquisition(unittest.TestCase):
         self.assertGreater(overview_da.shape[1], 2000)
 
         # Check the final area fits the requested area, with possibly a little bit of margin
-        bbox = img.getBoundingBox(overview_da)
+        bbox = img_md.get_bounding_box(overview_da)
         fov = bbox[2] - bbox[0], bbox[3] - bbox[1]
         logging.debug("Got image of size %s, with FoV %s = %s", overview_da.shape, fov, bbox)
         self.assertLessEqual(bbox[0], scintillator5_area[0])  # Left

@@ -42,10 +42,9 @@ from libtiff import TIFF
 import odemis
 from odemis import model, util
 from odemis.model import AcquisitionData, DataArrayShadow
-from odemis.util import fluo, img, spectrum, units
+from odemis.util import fluo, img, img_md, spectrum, units
 from odemis.util.conversion import (
     JsonExtraEncoder,
-    get_tile_md_pos,
     int32_to_rgba,
     rgba_to_int32,
 )
@@ -2034,7 +2033,7 @@ def _mergeCorrectionMetadata(da):
     return (DataArray): new DataArray (view) with the updated metadata
     """
     md = da.metadata.copy() # to avoid modifying the original one
-    img.mergeMetadata(md)
+    img_md.apply_md_corrections(md)
     return model.DataArray(da, md) # create a view
 
 
@@ -2614,7 +2613,7 @@ class DataArrayShadowPyramidalTIFF(DataArrayShadowTIFF):
             tile = model.DataArray(tile, self.metadata.copy())
             tile.metadata[model.MD_PIXEL_SIZE] = tile_pixel_size
             # calculate the center of the tile
-            tile.metadata[model.MD_POS] = get_tile_md_pos((x, y), self.tile_shape, tile, self)
+            tile.metadata[model.MD_POS] = img_md.get_tile_md_pos((x, y), self.tile_shape, tile, self)
 
         return tile
 

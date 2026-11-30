@@ -40,7 +40,7 @@ from odemis.acq.stream import POL_POSITIONS, POL_POSITIONS_RESULTS
 from odemis.acq.stream._projection import RGBSpatialProjection
 from odemis.dataio import tiff
 from odemis.dataio.tiff import export
-from odemis.util import img
+from odemis.util import img, img_md
 from odemis.util.dataio import data_to_static_streams, open_acquisition
 from PIL import Image
 
@@ -1249,7 +1249,7 @@ class TestTiffIO(unittest.TestCase):
         # TODO: rdata and ldata don't have to be in the same order
         for i, im in enumerate(rdata):
             md = metadata[i].copy()
-            img.mergeMetadata(md)
+            img_md.apply_md_corrections(md)
             self.assertEqual(im.metadata[model.MD_DESCRIPTION], md[model.MD_DESCRIPTION])
             numpy.testing.assert_allclose(im.metadata[model.MD_POS], md[model.MD_POS], rtol=1e-4)
             numpy.testing.assert_allclose(im.metadata[model.MD_PIXEL_SIZE], md[model.MD_PIXEL_SIZE])
@@ -1411,7 +1411,7 @@ class TestTiffIO(unittest.TestCase):
         # TODO: rdata and ldata don't have to be in the same order
         for i, im in enumerate(rdata):
             md = metadata[i].copy()
-            img.mergeMetadata(md)
+            img_md.apply_md_corrections(md)
 
             if model.MD_HW_NOTE in md:
                 self.assertEqual(im.metadata[model.MD_HW_NOTE], md[model.MD_HW_NOTE])
@@ -1489,8 +1489,8 @@ class TestTiffIO(unittest.TestCase):
 
         emd = metadata[0].copy()
         rmd = im.metadata
-        img.mergeMetadata(emd)
-        img.mergeMetadata(rmd)
+        img_md.apply_md_corrections(emd)
+        img_md.apply_md_corrections(rmd)
         self.assertEqual(rmd[model.MD_DESCRIPTION], emd[model.MD_DESCRIPTION])
         iwl = rmd[model.MD_IN_WL]  # nm
         self.assertTrue((emd[model.MD_IN_WL][0] <= iwl[0] and
@@ -1573,7 +1573,7 @@ class TestTiffIO(unittest.TestCase):
 
         for i, im in enumerate(rdata):
             md = metadata[i].copy()
-            img.mergeMetadata(md)
+            img_md.apply_md_corrections(md)
             self.assertEqual(im.metadata[model.MD_DESCRIPTION], md[model.MD_DESCRIPTION])
             self.assertAlmostEqual(im.metadata[model.MD_POS][0], md[model.MD_POS][0])
             self.assertAlmostEqual(im.metadata[model.MD_POS][1], md[model.MD_POS][1])
@@ -1624,8 +1624,8 @@ class TestTiffIO(unittest.TestCase):
             self.assertEqual(im.shape, shape)
             emd = metadata[i].copy()
             rmd = im.metadata
-            img.mergeMetadata(emd)
-            img.mergeMetadata(rmd)
+            img_md.apply_md_corrections(emd)
+            img_md.apply_md_corrections(rmd)
             self.assertEqual(rmd[model.MD_DESCRIPTION], emd[model.MD_DESCRIPTION])
             self.assertEqual(rmd[model.MD_DIMS], emd[model.MD_DIMS])
             self.assertAlmostEqual(rmd[model.MD_POS][0], emd[model.MD_POS][0])
@@ -1669,8 +1669,8 @@ class TestTiffIO(unittest.TestCase):
             self.assertEqual(im.dtype, dtype)
             emd = metadata[i].copy()
             rmd = im.metadata
-            img.mergeMetadata(emd)
-            img.mergeMetadata(rmd)
+            img_md.apply_md_corrections(emd)
+            img_md.apply_md_corrections(rmd)
             self.assertEqual(rmd[model.MD_DESCRIPTION], emd[model.MD_DESCRIPTION])
             self.assertEqual(rmd[model.MD_DIMS], emd[model.MD_DIMS])
 
@@ -1719,8 +1719,8 @@ class TestTiffIO(unittest.TestCase):
             self.assertEqual(im.dtype, dtype)
             emd = metadata[i].copy()
             rmd = im.metadata
-            img.mergeMetadata(emd)
-            img.mergeMetadata(rmd)
+            img_md.apply_md_corrections(emd)
+            img_md.apply_md_corrections(rmd)
             self.assertEqual(rmd[model.MD_DESCRIPTION], emd[model.MD_DESCRIPTION])
             self.assertEqual(rmd[model.MD_DIMS], emd[model.MD_DIMS])
 
@@ -1758,8 +1758,8 @@ class TestTiffIO(unittest.TestCase):
             self.assertEqual(im.dtype, dtype)
             emd = metadata[i].copy()
             rmd = im.metadata
-            img.mergeMetadata(emd)
-            img.mergeMetadata(rmd)
+            img_md.apply_md_corrections(emd)
+            img_md.apply_md_corrections(rmd)
             self.assertEqual(rmd[model.MD_DESCRIPTION], emd[model.MD_DESCRIPTION])
             self.assertEqual(rmd[model.MD_DIMS], emd[model.MD_DIMS])
             self.assertEqual(rmd[model.MD_POS], emd[model.MD_POS])

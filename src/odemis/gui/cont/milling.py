@@ -81,7 +81,7 @@ from odemis.gui.util.widgets import (
     ProgressiveFutureConnector,
     VigilantAttributeConnector,
 )
-from odemis.util import img, is_point_in_rect, units
+from odemis.util import img_md, is_point_in_rect, units
 from odemis.util.transform import AffineTransform, alt_transformation_matrix_from_implicit
 
 MILLING_THEME_COLORS = (
@@ -146,7 +146,7 @@ def _get_alignment_area_polygon(feature: CryoFeature) -> Optional[Polygon]:
 
     image_height, image_width = reference_image.shape[-2:]
     metadata = dict(reference_image.metadata)
-    img.mergeMetadata(metadata)
+    img_md.apply_md_corrections(metadata)
     pixel_size = metadata.get(model.MD_PIXEL_SIZE)
     if pixel_size is None:
         sensor_pixel_size = metadata.get(model.MD_SENSOR_PIXEL_SIZE, (100e-9, 100e-9))

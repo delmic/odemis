@@ -35,7 +35,7 @@ from odemis.gui.conf import get_acqui_conf
 from odemis.gui.plugin import Plugin, AcquisitionDialog
 from odemis.gui.util import call_in_wx_main
 from odemis.util import img, limit_invocation
-from odemis.util.conversion import get_img_transformation_md
+from odemis.util.img_md import get_img_transformation_md
 import os
 import weakref
 import wx

@@ -21,7 +21,7 @@ import copy
 import numpy
 from abc import abstractmethod
 from odemis import model, util
-from odemis.util import img
+from odemis.util import img_md
 
 
 # This is a series of classes which use different methods to generate a large
@@ -63,7 +63,7 @@ class Weaver(metaclass=ABCMeta):
         if not isinstance(tile, model.DataArray):
             raise TypeError(f"Tile must be a DataArray, not {type(tile)}")
         tile = model.DataArray(tile, tile.metadata.copy())
-        img.mergeMetadata(tile.metadata)
+        img_md.apply_md_corrections(tile.metadata)
         self.tiles.append(tile)
 
     def getFullImage(self):
@@ -85,13 +85,13 @@ class Weaver(metaclass=ABCMeta):
         tiles = []
         # Rotate all tiles by the inverse of the rotation, such that each tile is aligned with the horizontal axis.
         for tile in self.tiles:
-            tiles.append(img.rotate_img_metadata(tile, -rotation, center_of_rot))
+            tiles.append(img_md.rotate_img_metadata(tile, -rotation, center_of_rot))
         self.tiles = tiles
 
         self.tbbx_px, self.gbbx_px, self.gbbx_phy, self.stage_bare_pos = self.get_bounding_boxes(self.tiles)
         im = self.weave_tiles()
         md = self.get_final_metadata(self.tiles[0].metadata.copy())
-        weaved_image = img.rotate_img_metadata(model.DataArray(im, md), rotation, center_of_rot)
+        weaved_image = img_md.rotate_img_metadata(model.DataArray(im, md), rotation, center_of_rot)
 
         return weaved_image
 
