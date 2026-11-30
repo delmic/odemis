@@ -3,19 +3,26 @@ set -euo pipefail
 # This script allows the user to select the update "channel" for Odemis.
 # Without argument, it will show a window to select the channel, otherwise, call it with:
 # sudo odemis-select-channel --select <channel>
-# where <channel> can be "stable", "proposed", or "dev".
+# where <channel> can be "stable", "proposed", "proposed-always", or "dev".
+# "proposed" is the release candidate channel, which is automatically reverted to "stable" once
+# the stable channel has caught up (ie, the release candidate has been released). "proposed-always"
+# is the release candidate channel which is never automatically reverted.
+# The automatic revert is done (daily, via the odemis-channel-revert systemd timer) by calling:
+# sudo odemis-select-channel --auto-revert
 
 # TODO: extend this script to also update the current Odemis version (especially useful for the "dev" channel).
 
 
 # Determines the home directory of the user running the script, even if run with sudo or pkexec.
+# Otherwise, falls back to the home directory of the current user (which works even if $HOME is
+# not set, as when run by a systemd service).
 get_home_dir() {
     if [[ -n "${SUDO_USER:-}" ]]; then
         getent passwd "$SUDO_USER" | cut -d: -f6
     elif [[ -n "${PKEXEC_UID:-}" ]]; then
         getent passwd "$PKEXEC_UID" | cut -d: -f6
     else
-        echo "$HOME"
+        getent passwd "$(id -u)" | cut -d: -f6
     fi
 }
 
@@ -26,8 +33,47 @@ PPA_STABLE_NAME="delmic-soft/odemis"
 
 PPA_PROPOSED_NAME_ESC="${PPA_PROPOSED_NAME//\//\\/}"  # Escape slashes for use in sed
 
+# Configuration file of the channel selection. Contains a line "AUTO_REVERT=true" if the
+# release candidate channel should be automatically reverted to the stable channel, once the stable
+# channel has caught up. If the file or the line is absent, no automatic revert happens.
+CHANNEL_CONF="${ODEMIS_CHANNEL_CONF:-/etc/odemis-channel.conf}"
+
+# Returns success if the automatic revert of the release candidate channel is enabled.
+is_auto_revert_enabled() {
+    grep -qE '^[[:space:]]*AUTO_REVERT=["]?(true|yes|1)["]?[[:space:]]*$' "$CHANNEL_CONF" 2>/dev/null
+}
+
+# Set the automatic revert flag in the configuration file.
+# The file is always left readable by everyone (but only writable by its owner, root), independently
+# of the umask, as it is also read by the GUI, which runs as a normal user.
+# $1: "true" or "false"
+set_auto_revert() {
+    local value="$1"
+    if grep -qE '^[[:space:]]*AUTO_REVERT=' "$CHANNEL_CONF" 2>/dev/null; then
+        sed -E -i "s/^[[:space:]]*AUTO_REVERT=.*/AUTO_REVERT=${value}/" "$CHANNEL_CONF"
+    else
+        if [[ ! -f "$CHANNEL_CONF" ]]; then
+            install -m 644 /dev/null "$CHANNEL_CONF"
+            echo "# Configuration of the Odemis update channel, written by odemis-select-channel" > "$CHANNEL_CONF"
+            echo "# AUTO_REVERT=true: automatically switch back from the release candidate channel" >> "$CHANNEL_CONF"
+            echo "# to the stable channel, once the stable channel has caught up." >> "$CHANNEL_CONF"
+        fi
+        echo "AUTO_REVERT=${value}" >> "$CHANNEL_CONF"
+    fi
+    # In case the file already existed with different permissions
+    chmod 644 "$CHANNEL_CONF"
+}
+
+# Returns the version of the given package available in the given PPA (or empty string if not found).
+# $1: package name
+# $2: PPA name (eg "delmic-soft/odemis")
+get_ppa_version() {
+    # Output format: " <package> | <version> | <URL> <dist>/<component> <arch> Packages"
+    apt-cache madison "$1" | awk -F'|' -v p="/$2/" 'index($3, p) {gsub(/[[:space:]]/, "", $2); print $2; exit}' || true
+}
+
 # Detect the current channel of Odemis.
-# Returns "stable", "proposed", or "dev".
+# Returns "stable", "proposed", "proposed-always", or "dev".
 detect_channel() {
     # If there is a ~/development/odemis/ folder AND there is a line in /etc/odemis.conf which starts with PYTHONPATH= , then it's "dev"
     if [[ -d "$ODEMIS_DEV_PATH" ]] && grep -q '^PYTHONPATH=' /etc/odemis.conf 2>/dev/null; then
@@ -38,7 +84,11 @@ detect_channel() {
     # "apt-get indextargets" automatically converts .list and .sources files to DEB822 format,
     # and only outputs the enabled ones. That simplifies the parsing.
     if apt-get indextargets --format '$(URI)' | grep -q "/${PPA_PROPOSED_NAME}/"; then
-        echo "proposed"
+        if is_auto_revert_enabled; then
+            echo "proposed"
+        else
+            echo "proposed-always"
+        fi
     else  # It must be the stable channel.
         # TODO: check the odemis package is installed?
         # For now, we assume that if this script is running, then Odemis was installed.
@@ -104,7 +154,12 @@ enable_proposed_mode() {
     apt-get -y install odemis odemis-doc
 }
 
+# Disable the release candidate channel.
+# $1 (update_packages, optional):
+#   * "true" (default) to also install the odemis packages from the stable channel (possibly downgrading them)
+#   * "false" to only adjust the channel, but not update the packages.
 disable_proposed_mode() {
+    local update_packages="${1:-true}"
     echo "Disabling proposed mode..."
 
     # Comment out odemis-proposed lines in apt sources
@@ -145,8 +200,13 @@ Enabled: no
     # Update package lists
     apt-get update
 
+    if [[ "$update_packages" != "true" ]]; then
+        echo "Not updating the odemis packages."
+        return
+    fi
+
     # Get the version of odemis from the stable channel
-    stable_ver=$(apt-cache madison odemis | awk -v p="${PPA_STABLE_NAME}/" '$0 ~ p {print $3; exit}' || true)
+    stable_ver=$(get_ppa_version odemis "$PPA_STABLE_NAME")
     if [ -z "$stable_ver" ]; then
         echo "Warning: could not determine stable version from apt-cache madison. Skipping force-downgrade." >&2
     else
@@ -155,7 +215,7 @@ Enabled: no
     fi
 
     # Get the version of odemis-doc from the stable channel
-    stable_ver=$(apt-cache madison odemis-doc | awk -v p="${PPA_STABLE_NAME}/" '$0 ~ p {print $3; exit}' || true)
+    stable_ver=$(get_ppa_version odemis-doc "$PPA_STABLE_NAME")
     if [ -z "$stable_ver" ]; then
         echo "Warning: could not determine stable version from apt-cache madison. Skipping force-downgrade." >&2
     else
@@ -164,32 +224,87 @@ Enabled: no
     fi
 }
 
-# Adjust the system to use the given channel, which can be "stable", "proposed", or "dev".
+# Adjust the system to use the given channel.
+# $1: "stable", "proposed", "proposed-always", or "dev"
+# $2 (optional): "true" (default) to also install the odemis packages of the stable channel when
+#   switching to it, "false" to only switch the package sources (the packages are left as-is).
 select_channel() {
     local channel="$1"
+    local update_packages="${2:-true}"
     echo "Selecting Odemis channel: $channel"
 
     if [[ "$channel" == "dev" ]]; then
+        # The proposed PPA might still be enabled: make sure the auto-revert doesn't disable the dev mode
+        set_auto_revert false
         enable_dev_mode
         return
-    else
-        disable_dev_mode
+    elif [[ "$channel" != "stable" && "$channel" != "proposed" && "$channel" != "proposed-always" ]]; then
+        echo "ERROR: Unknown channel '$channel'. Valid options are: stable, proposed, proposed-always, dev."
+        exit 1
     fi
 
+    disable_dev_mode
     if [[ "$channel" == "proposed" ]]; then
+        set_auto_revert true
         enable_proposed_mode
-    elif [[ "$channel" == "stable" ]]; then
-        disable_proposed_mode
+    elif [[ "$channel" == "proposed-always" ]]; then
+        set_auto_revert false
+        enable_proposed_mode
+    else  # stable
+        disable_proposed_mode "$update_packages"
+    fi
+}
+
+# Switch back to the stable channel if the release candidate channel is selected with automatic
+# revert, the stable channel has caught up (ie, odemis on stable is the same or newer than on the
+# release candidate channel), and the installed odemis is the same or newer than on the release
+# candidate channel. The package lists are not refreshed: if they are outdated, the installed
+# version is very unlikely to be the newest one, so it's safe to wait for the next refresh.
+# Meant to be called regularly (eg, daily by a systemd timer), as root.
+auto_revert() {
+    # Quick check first. In particular, this is always disabled in dev mode, so there is no need to
+    # detect it (which wouldn't work as root, as the home folder is not the user's one).
+    if ! is_auto_revert_enabled; then
+        echo "Automatic revert is not enabled, nothing to do."
+        return
+    fi
+
+    local channel
+    channel=$(detect_channel)
+    if [[ "$channel" != "proposed" ]]; then
+        echo "Current channel is '$channel', no automatic revert needed."
+        return
+    fi
+
+    local stable_ver proposed_ver installed_ver
+    stable_ver=$(get_ppa_version odemis "$PPA_STABLE_NAME")
+    proposed_ver=$(get_ppa_version odemis "$PPA_PROPOSED_NAME")
+    installed_ver=$(dpkg-query -W -f='${Version}' odemis 2>/dev/null || true)
+    if [[ -z "$stable_ver" || -z "$proposed_ver" || -z "$installed_ver" ]]; then
+        echo "Warning: could not determine the odemis versions (stable: '$stable_ver', release candidate: '$proposed_ver', installed: '$installed_ver'), not reverting." >&2
+        return
+    fi
+
+    if ! dpkg --compare-versions "$stable_ver" ge "$proposed_ver"; then
+        echo "Release candidate version $proposed_ver is newer than stable version $stable_ver, keeping the release candidate channel."
+    elif ! dpkg --compare-versions "$installed_ver" ge "$proposed_ver"; then
+        echo "Installed version $installed_ver is older than release candidate version $proposed_ver, keeping the release candidate channel."
     else
-        echo "ERROR: Unknown channel '$channel'. Valid options are: stable, proposed, dev."
-        exit 1
+        echo "Stable version $stable_ver and installed version $installed_ver have caught up with release candidate version $proposed_ver, switching back to the stable channel."
+        # Don't touch the packages: it runs unattended, and Odemis might be in use. The newer stable
+        # version (if any) will be installed at the next regular update.
+        select_channel stable false
     fi
 }
 
 show_usage() {
     echo "Usage:"
     echo "  odemis-select-channel --select <channel>"
-    echo "    <channel>: stable | proposed | dev"
+    echo "    <channel>: stable | proposed | proposed-always | dev"
+    echo "    proposed: release candidate, until the stable channel catches up"
+    echo "    proposed-always: release candidate, never automatically reverted to stable"
+    echo "  odemis-select-channel --auto-revert"
+    echo "    switch back to stable if the stable channel has caught up with the release candidate"
     echo "  odemis-select-channel"
     echo "    (shows a window to select the channel)"
 }
@@ -205,6 +320,10 @@ case "${1:-}" in
             show_usage
             exit 1
         fi
+        ;;
+    --auto-revert)
+        auto_revert
+        exit 0
         ;;
     --help)
         show_usage
@@ -225,11 +344,13 @@ current_channel=$(detect_channel)
 echo "Current Odemis channel: $current_channel"
 
 # Compute explicitly which channel is selected.
-stable_selected=FALSE; proposed_selected=FALSE; dev_selected=FALSE
+stable_selected=FALSE; proposed_selected=FALSE; proposed_always_selected=FALSE; dev_selected=FALSE
 if [[ $current_channel == "stable" ]]; then
     stable_selected=TRUE
 elif [[ $current_channel == "proposed" ]]; then
     proposed_selected=TRUE
+elif [[ $current_channel == "proposed-always" ]]; then
+    proposed_always_selected=TRUE
 elif [[ $current_channel == "dev" ]]; then
     dev_selected=TRUE
 else
@@ -244,9 +365,10 @@ choice=$(zenity --list --radiolist \
   --column="Select" --column="Internal" --column="Channel" \
   --hide-column=2 --print-column=2 \
   $stable_selected "stable" "Stable channel" \
-  $proposed_selected "proposed" "Release candidate channel" \
+  $proposed_selected "proposed" "Release candidate channel (until next stable release)" \
+  $proposed_always_selected "proposed-always" "Release candidate channel (always)" \
   $dev_selected "dev" "Development channel" \
-  --width=400 --height=350
+  --width=500 --height=400
 )
 
 echo "Selected Odemis channel: $choice"
