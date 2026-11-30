@@ -101,26 +101,30 @@ class StartTestCase(unittest.TestCase):
         self._kill_gui_process()
 
     def tearDown(self):
-        # Closing the GUI should make main() return (as the error dialogs are
-        # mocked), and so the process end
-        self._kill_gui_process()
-        if self._start_proc is not None:
-            self._start_proc.join(10)
-            if self._start_proc.is_alive():
-                # Unexpected: main() is blocked (eg, on the back-end start dialog)
-                self._start_proc.terminate()
-                self._start_proc.join(5)
-            if self._start_proc.is_alive():
-                self._start_proc.kill()
-                self._start_proc.join()
-
         try:
-            testing.stop_backend()
-        except IOError:
-            pass
+            # Closing the GUI should make main() return (as the error dialogs are
+            # mocked), and so the process end
+            self._kill_gui_process()
+        finally:
+            # Even if closing the GUI failed, clean up the rest, so that nothing
+            # is left running for the next tests. The pkill error is still raised.
+            if self._start_proc is not None:
+                self._start_proc.join(10)
+                if self._start_proc.is_alive():
+                    # Unexpected: main() is blocked (eg, on the back-end start dialog)
+                    self._start_proc.terminate()
+                    self._start_proc.join(5)
+                if self._start_proc.is_alive():
+                    self._start_proc.kill()
+                    self._start_proc.join()
 
-        self._calls.close()
-        self._calls.join_thread()
+            try:
+                testing.stop_backend()
+            except IOError:
+                pass
+
+            self._calls.close()
+            self._calls.join_thread()
 
     def _kill_gui_process(self):
         """
