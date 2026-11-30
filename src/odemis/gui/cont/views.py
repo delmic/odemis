@@ -50,7 +50,7 @@ from odemis.model import (
     DataArrayShadow,
 )
 from odemis.util import comp, limit_invocation
-from odemis.util.img import getBoundingBox
+from odemis.util.img_md import get_bounding_box
 
 
 class ViewPortController(object):
@@ -359,7 +359,7 @@ class OverviewController(object):
 
         # Built-up overview image
         self.ovv_im, self.m_view.mpp.value = self._initialize_ovv_im(OVV_SHAPE)
-        logging.debug("Overview image FoV: %s", getBoundingBox(self.ovv_im))
+        logging.debug("Overview image FoV: %s", get_bounding_box(self.ovv_im))
 
         # Initialize individual ovv images for optical and sem stream
         self.im_opt = copy.deepcopy(self.ovv_im)
@@ -528,7 +528,7 @@ class OverviewController(object):
         if self.curr_s and self.curr_s.image.value is not None:
             s = self.curr_s
             img = s.image.value
-            logging.debug("Updating overview using image at %s", getBoundingBox(img))
+            logging.debug("Updating overview using image at %s", get_bounding_box(img))
             if isinstance(s, acqstream.OpticalStream):
                 insert_tile_to_image(img, self.im_opt)
             elif isinstance(s, acqstream.EMStream):
@@ -597,7 +597,7 @@ class OverviewController(object):
 
         for da in das:
             logging.debug("Acquired overview image %s FoV: %s",
-                          da.metadata.get(MD_DESCRIPTION, ""), getBoundingBox(da))
+                          da.metadata.get(MD_DESCRIPTION, ""), get_bounding_box(da))
 
         # If it's DataArrayShadows, we convert them to DataArrays, to keep the rest
         # of the code simple (as insert_tile_to_image expects DataArrays).

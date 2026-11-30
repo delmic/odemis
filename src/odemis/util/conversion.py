@@ -20,20 +20,16 @@ Odemis. If not, see http://www.gnu.org/licenses/.
 
 import json
 import logging
-import math
 import re
 from collections.abc import Iterable
 from typing import Tuple
 
-import cv2
 import numpy
 import yaml
 from yaml.emitter import Emitter
 from yaml.representer import SafeRepresenter
 from yaml.resolver import Resolver
 from yaml.serializer import Serializer
-
-from odemis import model
 
 
 def wavelength2rgb(wavelength):
@@ -348,171 +344,6 @@ def ensure_tuple(v):
         return tuple(ensure_tuple(i) for i in v)
     else:
         return v
-
-
-def get_img_transformation_matrix(md):
-    """
-    Computes the 2D transformation matrix based on the given metadata.
-    md (dict str -> value): the metadata (of the DataArray) containing MD_PIXEL_SIZE
-        and possibly also MD_ROTATION and MD_SHEAR.
-    return (numpy.array of 2,2 floats): the 2D transformation matrix
-    """
-
-    if model.MD_PIXEL_SIZE not in md:
-        raise ValueError("MD_PIXEL_SIZE must be set")
-    ps = md[model.MD_PIXEL_SIZE]
-    rotation = md.get(model.MD_ROTATION, 0.0)
-    shear = md.get(model.MD_SHEAR, 0.0)
-
-    # Y pixel coordinates goes down, but Y coordinates in world goes up
-    # The '-' before ps[1] is there to make this conversion
-    ps_mat = numpy.array([[ps[0], 0], [0, -ps[1]]])
-    rcos, rsin = math.cos(rotation), math.sin(rotation)
-    rot_mat = numpy.array([[rcos, -rsin], [rsin, rcos]])
-    shear_mat = numpy.array([[1, 0], [-shear, 1]])
-    return rot_mat @ shear_mat @ ps_mat
-
-
-def get_tile_md_pos(i, tile_size, tileda, origda):
-    """
-    Compute the position of the center of the tile, aka MD_POS.
-    i (int, int): the tile index (X, Y)
-    tile_size (int>0, int>0): the standard size of a tile in the (X, Y)
-    tileda (DataArray): the tile data, with MD_PIXEL_SIZE in its metadata.
-        It can be smaller than the tile_size in case
-    origda (DataArray or DataArrayShadow): the original/raw DataArray. If
-        no MD_POS is provided, the image is considered located at (0,0).
-    return (float, float): the center position
-    """
-    md = origda.metadata
-    tile_md = tileda.metadata
-    md_pos = numpy.asarray(md.get(model.MD_POS, (0.0, 0.0)))
-    if model.MD_PIXEL_SIZE not in md or model.MD_PIXEL_SIZE not in tile_md:
-        raise ValueError("MD_PIXEL_SIZE must be set")
-    orig_ps = numpy.asarray(md[model.MD_PIXEL_SIZE])
-    tile_ps = numpy.asarray(tile_md[model.MD_PIXEL_SIZE])
-
-    dims = md.get(model.MD_DIMS, "CTZYX"[-origda.ndim::])
-    img_shape = [origda.shape[dims.index('X')], origda.shape[dims.index('Y')]]
-    img_shape = numpy.array(img_shape, float)
-    # center of the image in pixels
-    img_center = img_shape / 2
-
-    tile_shape = [tileda.shape[dims.index('X')], tileda.shape[dims.index('Y')]]
-    # center of the tile in pixels
-    tile_center_pixels = numpy.array([
-        i[0] * tile_size[0] + tile_shape[0] / 2,
-        i[1] * tile_size[1] + tile_shape[1] / 2]
-    )
-    # convert to the original image coordinates
-    tile_center_pixels *= tile_ps / orig_ps
-    # center of the tile relative to the center of the image
-    tile_rel_to_img_center_pixels = tile_center_pixels - img_center
-
-    # calculate the transformation matrix
-    tmat = get_img_transformation_matrix(md)
-
-    # Converts the tile_rel_to_img_center_pixels array of coordinates to a 2 x 1 matrix
-    # The numpy.array(array) function returns a 1 x 2 matrix, so .transpose() is called
-    # to transpose the matrix
-    tile_rel_to_img_center_pixels = numpy.array(tile_rel_to_img_center_pixels).transpose()
-    # calculate the new position of the tile, relative to the center of the image,
-    # in world coordinates
-    new_tile_pos_rel = tmat @ tile_rel_to_img_center_pixels
-    new_tile_pos_rel = numpy.ravel(new_tile_pos_rel)
-    # calculate the final position of the tile, in world coordinates
-    tile_pos_world_final = md_pos + new_tile_pos_rel
-    return tuple(tile_pos_world_final)
-
-
-def get_img_transformation_md(mat, timage, src_img):
-    """
-    Computes the metadata of the transformations from the transformation matrix
-    It is an approximation, as a 3 x 3 matrix cannot be fully represented only
-    with translation, scale, rotation and shear (eg, no "keystone" shape possible).
-    mat (ndarray of shape 3,3): transformation matrix (the OpenCV format).
-    timage (numpy.array): Transformed image
-    src_image (numpy.array): Source image. It should at least contain MD_PIXEL_SIZE
-    return (dict str value): metadata with MD_POS, MD_PIXEL_SIZE, MD_ROTATION, MD_SHEAR.
-    raise ValueError: If the transformation matrix is incorrect
-    """
-    # Check the scale is not null (mathematically, it's allowed, meaning that the
-    # other image is just a single point, but it's very unlikely what the user
-    # would want to do, and the rest of the code doesn't deal with this corner
-    # case for now).
-    if mat[0, 0] * mat[1, 1] * mat[2, 2] == 0:
-        raise ValueError("Transformation matrix has null scale")
-
-    # TODO: for now we use rather convoluted (and reliable) way to convert from
-    # the transformation matrix to the values, passing by OpenCV. There should
-    # be a more straightforward mathematical path to achieve the same.
-
-    half_size = (timage.shape[1] / 2, timage.shape[0] / 2)
-    img_src_center = (src_img.shape[1] / 2, src_img.shape[0] / 2)
-
-    # project some key points from the original image on the transformed image
-    points = [
-        [half_size[0], half_size[1]],
-        [0.0, 0.0],
-        [timage.shape[1], 0.0],
-        [0.0, timage.shape[0]],
-    ]
-    converted_points = cv2.perspectiveTransform(numpy.array([points]), mat)[0]
-
-    center_point = converted_points[0]
-    top_left_point = converted_points[1]
-    top_right_point = converted_points[2]
-    bottom_left_point = converted_points[3]
-
-    def length(p1, p2):
-        dif_x = p2[0] - p1[0]
-        dif_y = p2[1] - p1[1]
-        return math.hypot(dif_x, dif_y)
-
-    top_length = length(top_left_point, top_right_point)
-    scale_x = top_length / timage.shape[1]
-
-    left_length = length(top_left_point, bottom_left_point)
-    scale_y = left_length / timage.shape[0]
-
-    diag_length = length(bottom_left_point, top_right_point)
-    # using the law of cosines
-    corner_ang = math.acos((left_length ** 2 + top_length ** 2 - diag_length ** 2) /
-                           (2 * left_length * top_length))
-    shear = math.tan(corner_ang - math.pi / 2)
-
-    b = mat[0, 1]
-    d = mat[1, 1]
-    sin_full = -b / scale_y
-    cos_full = d / scale_y
-    rot = math.atan2(sin_full, cos_full)
-
-    translation_x = center_point[0] - img_src_center[0]
-    translation_y = center_point[1] - img_src_center[1]
-
-    # TODO: if no MD_PIXEL_SIZE, just provide MD_PIXEL_SIZE_COR?
-    # The new pixel size
-    src_img_ps = src_img.metadata.get(model.MD_PIXEL_SIZE)
-    ps_cor = (scale_x, scale_y)
-    new_pixel_size = (src_img_ps[0] * ps_cor[0], src_img_ps[1] * ps_cor[1])
-
-    # Position in physical coordinates
-    src_img_pos = src_img.metadata.get(model.MD_POS, (0.0, 0.0))
-    pos_cor = (translation_x, -translation_y)
-    pos_cor_phys = (pos_cor[0] * src_img_ps[0], pos_cor[1] * src_img_ps[1])
-
-    src_img_rot = src_img.metadata.get(model.MD_ROTATION, 0.0)
-    src_img_shear = src_img.metadata.get(model.MD_SHEAR, 0.0)
-
-    metadata = {
-        model.MD_POS: (src_img_pos[0] + pos_cor_phys[0],
-                       src_img_pos[1] + pos_cor_phys[1]),
-        model.MD_PIXEL_SIZE: new_pixel_size,
-        model.MD_ROTATION: src_img_rot - rot,
-        model.MD_SHEAR: src_img_shear + shear,
-    }
-
-    return metadata
 
 
 class JsonExtraEncoder(json.JSONEncoder):

@@ -35,7 +35,7 @@ from PIL import Image
 
 from odemis import dataio, model
 from odemis.dataio import stiff, tiff
-from odemis.util import img
+from odemis.util import img_md
 
 logging.getLogger().setLevel(logging.DEBUG)
 
@@ -723,7 +723,7 @@ class TestTiffIO(unittest.TestCase):
             # TODO: rdata and ldata don't have to be in the same order
             for i, im in enumerate(rdata):
                 md = metadata[i].copy()
-                img.mergeMetadata(md)
+                img_md.apply_md_corrections(md)
                 self.assertEqual(im.metadata[model.MD_DESCRIPTION], md[model.MD_DESCRIPTION])
                 numpy.testing.assert_allclose(im.metadata[model.MD_POS], md[model.MD_POS], rtol=1e-4)
                 numpy.testing.assert_allclose(im.metadata[model.MD_PIXEL_SIZE], md[model.MD_PIXEL_SIZE])

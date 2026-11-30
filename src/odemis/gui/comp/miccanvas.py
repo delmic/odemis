@@ -77,7 +77,7 @@ from odemis.gui.comp.overlay.text_view import TextViewOverlay
 from odemis.gui.util import call_in_wx_main, ignore_dead, img, wxlimit_invocation
 from odemis.gui.util.img import apply_flip, format_rgba_darray
 from odemis.util import limit_invocation, units
-from odemis.util.img import getBoundingBox
+from odemis.util.img_md import get_bounding_box, get_center_of_tiles
 from odemis.gui.layout import theme
 
 
@@ -520,7 +520,7 @@ class DblMicroscopeCanvas(canvas.DraggableCanvas):
             except ValueError as ex:
                 # This can happen in some rare cases if the stream was reset in-between
                 logging.debug("image from %s s", time.time() - d[0].metadata[model.MD_ACQ_DATE])
-                bbox = getBoundingBox(d[0])
+                bbox = get_bounding_box(d[0])
             width = bbox[2] - bbox[0]
             height = bbox[3] - bbox[1]
             return width * height
@@ -559,7 +559,7 @@ class DblMicroscopeCanvas(canvas.DraggableCanvas):
                 md = first_tile.metadata
                 # Calculate the shape and the center of the total image composed of the tiles
                 tiles_merged_shape = util.img.getTilesSize(rgbim)
-                pos = util.img.getCenterOfTiles(rgbim, tiles_merged_shape)
+                pos = get_center_of_tiles(rgbim, tiles_merged_shape)
 
                 # Convert to RGBA (reusing the cached ones if possible)
                 # Note: all the .metadata of all rgba_tile is empty and only the metadata of the

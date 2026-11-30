@@ -54,7 +54,7 @@ from odemis.acq.stitching._tiledacq import (
     get_zstack_levels,
 )
 from odemis.acq.stream import FluoStream
-from odemis.util import img, testing
+from odemis.util import img_md, testing
 from odemis.util.comp import compute_camera_fov, compute_scanner_fov
 
 logging.getLogger().setLevel(logging.DEBUG)
@@ -257,7 +257,7 @@ class CRYOSECOMTestCase(unittest.TestCase):
         # modulo the stage precision (which is very good on the simulator).
         # The size can be a little bit bigger (but never smaller), as it's
         # rounded up to a tile.
-        bbox = img.getBoundingBox(data[0])
+        bbox = img_md.get_bounding_box(data[0])
         data_center = data[0].metadata[model.MD_POS]
         area_center = (area[0] + area[2]) / 2, (area[1] + area[3]) / 2
         logging.debug("Expected area: %s %s, actual area: %s %s", area, area_center, bbox, data_center)

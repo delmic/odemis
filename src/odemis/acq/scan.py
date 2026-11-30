@@ -27,7 +27,7 @@ import numpy
 
 from odemis import model
 from odemis.model import MD_PIXEL_SIZE_COR, MD_ROTATION_COR, MD_POS_COR
-from odemis.util.img import mergeMetadata
+from odemis.util.img_md import apply_md_corrections
 
 
 def generate_scan_vector(scanner: model.HwComponent,
@@ -193,8 +193,8 @@ def vector_data_to_img(data: model.DataArray,
 
     # Update the metadata, so that the image is displayed at the right position
     adjusted_md = data.metadata.copy()  # Copy to avoid modifying the original metadata
-    mergeMetadata(adjusted_md)  # First merge the possible correction metadata already in the raw data
-    mergeMetadata(adjusted_md, md_cor)
+    apply_md_corrections(adjusted_md)  # First merge the possible correction metadata already in the raw data
+    apply_md_corrections(adjusted_md, md_cor)
     img = model.DataArray(img, metadata=adjusted_md)
     return img
 

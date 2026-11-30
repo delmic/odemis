@@ -31,7 +31,7 @@ import numpy
 from odemis import model
 from odemis.acq import align
 from odemis.model import VigilantAttributeBase, MD_POL_NONE, UNDEFINED_ROI
-from odemis.util import img, almost_equal, angleres
+from odemis.util import img, img_md, almost_equal, angleres
 from ._base import Stream, POL_POSITIONS
 from ._live import LiveStream
 
@@ -1766,7 +1766,7 @@ class OverlayStream(Stream):
     Instead of actually returning an acquired data, it returns an empty DataArray
     with the only metadata being the correction metadata (i.e., MD_*_COR). This
     metadata has to be applied to all the other optical images acquired.
-    See img.mergeMetadata() for merging the metadata.
+    See img_md.apply_md_corrections() for merging the metadata.
     """
 
     def __init__(self, name, ccd, emitter, emd, opm=None):

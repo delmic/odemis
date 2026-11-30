@@ -29,7 +29,7 @@ import odemis
 from odemis import model
 from odemis.acq import fastem_conf
 from odemis.acq.fastem_conf import OVERVIEW_MODE, LIVESTREAM_MODE, MEGAFIELD_MODE
-from odemis.util import img, testing
+from odemis.util import img_md, testing
 
 logging.getLogger().setLevel(logging.DEBUG)
 logging.basicConfig(format="%(asctime)s  %(levelname)-7s %(module)s:%(lineno)d %(message)s")
@@ -85,7 +85,7 @@ class TestFASTEMConfig(unittest.TestCase):
         image = self.sed.data.get()
         self.assertAlmostEqual(image.metadata[model.MD_ROTATION] - image.metadata[model.MD_ROTATION_COR], 0)
         # merge the MD -> automatically calculates rotation - rotation_cor -> puts result on rotation in MD
-        img.mergeMetadata(image.metadata)
+        img_md.apply_md_corrections(image.metadata)
         self.assertAlmostEqual(image.metadata[model.MD_ROTATION], 0)
 
     def test_configure_scanner_live(self):

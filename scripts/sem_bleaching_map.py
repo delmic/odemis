@@ -32,7 +32,7 @@ import numpy
 from odemis import model, dataio, util
 from odemis.acq import drift
 from odemis.util import conversion, units
-from odemis.util import img
+from odemis.util import img_md
 import os
 import time
 import sys
@@ -150,7 +150,7 @@ class Acquirer(object):
         """
         # The only way to get the right info is to look at what metadata the images will get
         md = copy.copy(self.ccd.getMetadata())
-        img.mergeMetadata(md)  # apply correction info from fine alignment
+        img_md.apply_md_corrections(md)  # apply correction info from fine alignment
 
         return md
 

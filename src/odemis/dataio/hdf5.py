@@ -32,7 +32,7 @@ from numpy.polynomial import polynomial
 
 import odemis
 from odemis import model
-from odemis.util import fluo, img, spectrum
+from odemis.util import fluo, img_md, spectrum
 from odemis.util.conversion import JsonExtraEncoder
 
 # User-friendly name
@@ -1596,7 +1596,7 @@ def _mergeCorrectionMetadata(da):
     return (DataArray): new DataArray (view) with the updated metadata
     """
     md = da.metadata.copy() # to avoid modifying the original one
-    img.mergeMetadata(md)
+    img_md.apply_md_corrections(md)
     return model.DataArray(da, md) # create a view
 
 

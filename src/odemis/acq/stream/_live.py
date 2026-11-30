@@ -28,7 +28,7 @@ from odemis.acq.align import FindEbeamCenter
 
 from odemis.acq import fastem_conf
 from odemis.model import MD_POS_COR, VigilantAttributeBase, hasVA
-from odemis.util import img, conversion, fluo, executeAsyncTask
+from odemis.util import img, img_md, conversion, fluo, executeAsyncTask
 import threading
 import time
 import weakref
@@ -77,7 +77,7 @@ class LiveStream(Stream):
 
         if self._forcemd:
             simpl_md.update(self._forcemd)
-            img.mergeMetadata(simpl_md)
+            img_md.apply_md_corrections(simpl_md)
 
         return simpl_md
 

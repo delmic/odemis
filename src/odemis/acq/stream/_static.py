@@ -44,7 +44,7 @@ from odemis.acq import calibration
 from odemis.model import MD_POL_MODE, MD_POL_S0, MD_POS, VigilantAttribute
 from odemis.model._dataflow import DataArray
 from odemis.model._dataio import DataArrayShadow
-from odemis.util import almost_equal, conversion, find_closest, img, spectrum
+from odemis.util import almost_equal, conversion, find_closest, img, img_md, spectrum
 from ._base import POL_POSITIONS, POL_POSITIONS_RESULTS, Stream
 
 
@@ -337,7 +337,7 @@ class StaticSEMStream(Static2DStream):
 
         if self._forcemd:
             simpl_md.update(self._forcemd)
-            img.mergeMetadata(simpl_md)
+            img_md.apply_md_corrections(simpl_md)
 
         return simpl_md
 

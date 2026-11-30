@@ -36,7 +36,7 @@ from requests.auth import HTTPBasicAuth
 from odemis import model
 from odemis.dataio import AuthenticationError
 from odemis.model import AcquisitionData, DataArrayShadow
-from odemis.util.conversion import get_tile_md_pos
+from odemis.util.img_md import get_tile_md_pos
 
 
 # User-friendly name

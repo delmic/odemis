@@ -35,7 +35,7 @@ from numpy.linalg import inv
 from odemis import model
 from odemis.acq.align import keypoint
 from odemis.acq.align.keypoint import preprocess
-from odemis.util.conversion import get_img_transformation_md
+from odemis.util.img_md import get_img_transformation_md
 from odemis.util.dataio import open_acquisition
 
 logging.getLogger().setLevel(logging.DEBUG)

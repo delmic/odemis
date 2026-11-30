@@ -37,7 +37,7 @@ from odemis.model import (MD_POS, MD_PIXEL_SIZE, MD_ROTATION, MD_ACQ_DATE,
                           MD_POL_DS0, MD_POL_DS1, MD_POL_DS2, MD_POL_DS3, MD_POL_EPHI, MD_POL_ETHETA, MD_POL_EX,
                           MD_POL_EY, MD_POL_EZ, MD_POL_DOP, MD_POL_DOLP, MD_POL_DOCP, MD_POL_UP, MD_POL_DS1N,
                           MD_POL_DS2N, MD_POL_DS3N, MD_POL_S1N, MD_POL_S2N, MD_POL_S3N, TINT_FIT_TO_RGB, TINT_RGB_AS_IS)
-from odemis.util import img
+from odemis.util import img, img_md
 # TODO: move to odemis.acq (once it doesn't depend on odemis.acq.stream)
 # Contains the base of the streams. Can be imported from other stream modules.
 from odemis.util.transform import AffineTransform, alt_transformation_matrix_from_implicit
@@ -992,7 +992,7 @@ class Stream(object):
         return (dict MD_* -> value)
         """
         md = dict(md)  # duplicate to not modify the original metadata
-        img.mergeMetadata(md) # applies correction metadata
+        img_md.apply_md_corrections(md) # applies correction metadata
 
         try:
             pos = md[MD_POS]
@@ -1356,7 +1356,7 @@ class Stream(object):
         if im is None:
             raise ValueError("Cannot compute bounding-box as stream has no data and stream's image is not defined")
 
-        return img.getBoundingBox(im)
+        return img_md.get_bounding_box(im)
 
     def getRawMetadata(self):
         """
