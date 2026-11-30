@@ -20,67 +20,149 @@ You should have received a copy of the GNU General Public License along with
 Odemis. If not, see http://www.gnu.org/licenses/.
 """
 
+import contextlib
+import multiprocessing
 import os
+import queue
 import subprocess
-import threading
+import sys
 import time
 import unittest
+from typing import Any, Callable, List, Optional, Tuple
 from unittest import mock
 
 import notify2
 
 import odemis
-from odemis.odemisd.start import find_window, main, run_model_options
+from odemis.odemisd import start
+from odemis.odemisd.start import find_window, run_model_options
 from odemis.util import testing
 
 CONFIG_PATH = os.path.dirname(odemis.__file__) + "/../../install/linux/usr/share/odemis/"
 SECOM_CONFIG = CONFIG_PATH + "sim/secom-sim.odm.yaml"
 
+# Use "spawn" so that the child is a fresh interpreter: no wx, Pyro or thread
+# state is inherited from the test process (or from previous test runs).
+MP_CONTEXT = multiprocessing.get_context("spawn")
+
+
+def run_start_main(args: List[str], calls: "multiprocessing.Queue", mock_dialogs: bool) -> None:
+    """
+    Run odemis-start main() in the current process, with notify2 mocked.
+    Meant to be the target of a separate process, so that main() (and the wx.App
+    it creates) runs on the main thread of its own process, like in production.
+    Every call to notify2.init() and Notification.update() is reported on the
+    queue, so that the test process can check them.
+    The process exits with the return value of main().
+
+    :param args: the command line arguments to pass to main()
+    :param calls: queue on which (function name, arguments) tuples are put
+    :param mock_dialogs: if True, the blocking error dialogs (display_log() and
+      show_error_box()) are not shown, but only reported on the queue. This is
+      needed for automated tests, because when the GUI is closed less than 10s
+      after starting, main() considers it failed and shows the log in a modal dialog.
+    """
+    def recorder(name: str) -> Callable[..., None]:
+        """
+        :param name: the name under which the calls are reported on the queue
+        :returns: a function which reports its (positional) arguments on the queue
+        """
+        def record(*a: Any, **kw: Any) -> None:
+            """
+            Report a call on the queue.
+
+            :param a: positional arguments of the call, which are reported
+            :param kw: keyword arguments of the call, which are ignored
+            """
+            calls.put((name, a))
+        return record
+
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch.object(notify2, "init", side_effect=recorder("init")))
+        notif_cls = stack.enter_context(mock.patch.object(notify2, "Notification"))
+        notif_cls.return_value.update.side_effect = recorder("update")
+        if mock_dialogs:
+            stack.enter_context(mock.patch.object(start, "display_log", side_effect=recorder("display_log")))
+            stack.enter_context(mock.patch.object(start, "show_error_box", side_effect=recorder("show_error_box")))
+        ret = start.main(args)
+    sys.exit(ret)
+
 
 class StartTestCase(unittest.TestCase):
 
-    @classmethod
-    def setUpClass(cls):
-        # Patch notify2.init and notify2.Notification for all tests in this class
-        cls.notify2_patcher = mock.patch.multiple(
-            notify2,
-            init=mock.DEFAULT,
-            Notification=mock.DEFAULT,
-        )
-        cls.notify2_mocks = cls.notify2_patcher.start()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.notify2_patcher.stop()
-        testing.stop_backend()
-
     def setUp(self):
+        self._start_proc: Optional[multiprocessing.Process] = None
+        self._calls = MP_CONTEXT.Queue()
+
         try:
             testing.stop_backend()
         except IOError:
             pass
-
-        if find_window("Odemis"):
-            subprocess.check_call(["pkill", "-f", "odemis.gui.main"])
-            time.sleep(1)  # Wait for the Odemis GUI to properly close
+        self._kill_gui_process()
 
     def tearDown(self):
-        if find_window("Odemis"):
-            subprocess.check_call(["pkill", "-f", "odemis.gui.main"])
-            time.sleep(1) # Wait for the Odemis GUI to properly close
+        try:
+            # Closing the GUI should make main() return (as the error dialogs are
+            # mocked), and so the process end
+            self._kill_gui_process()
+        finally:
+            # Even if closing the GUI failed, clean up the rest, so that nothing
+            # is left running for the next tests. The pkill error is still raised.
+            if self._start_proc is not None:
+                self._start_proc.join(10)
+                if self._start_proc.is_alive():
+                    # Unexpected: main() is blocked (eg, on the back-end start dialog)
+                    self._start_proc.terminate()
+                    self._start_proc.join(5)
+                if self._start_proc.is_alive():
+                    self._start_proc.kill()
+                    self._start_proc.join()
 
-        # Cannot join the gui thread if the GUI is still running. Therefore, close the GUI first.
-        if hasattr(self, "_gui_thread"):
-            self._gui_thread.join(2)
+            try:
+                testing.stop_backend()
+            except IOError:
+                pass
+
+            self._calls.close()
+            self._calls.join_thread()
+
+    def _kill_gui_process(self):
+        """
+        Force-terminate any lingering odemis-gui process. Done unconditionally,
+        as a crashed GUI might not have a window called "Odemis".
+        """
+        cmd = ["pkill", "-f", "odemis.gui.main"]
+        ret = subprocess.call(cmd)
+        if ret == 0:
+            time.sleep(1)  # Wait for the Odemis GUI to properly close
+        elif ret > 1:  # 1 means no matching process was found, anything else is a failure
+            raise subprocess.CalledProcessError(ret, cmd)
+
+    def _start_main(self, args: List[str], mock_dialogs: bool = True) -> None:
+        """
+        Run odemis-start main() in a separate process.
+
+        :param args: the command line arguments to pass to main()
+        :param mock_dialogs: if True, the blocking error dialogs are not shown (see run_start_main())
+        """
+        self._start_proc = MP_CONTEXT.Process(target=run_start_main, args=(args, self._calls, mock_dialogs),
+                                              name="odemis-start", daemon=True)
+        self._start_proc.start()
+
+    def _get_calls(self) -> List[Tuple[str, tuple]]:
+        """
+        :returns: all the notify2 calls reported so far by the child process
+        """
+        calls = []
+        while True:
+            try:
+                calls.append(self._calls.get(timeout=1))
+            except queue.Empty:
+                return calls
 
     def test_odemis_start_default(self):
-        def thread_call():
-            # Since the back-end has already started only the GUI is started.
-            main([" ", SECOM_CONFIG])
-
-        self._gui_thread = threading.Thread(target=thread_call, name="GUI/Back-end thread")
-        self._gui_thread.daemon = False
-        self._gui_thread.start()
+        # The back-end is stopped, so main() will start it, and then the GUI
+        self._start_main([" ", SECOM_CONFIG])
 
         # Poll for the window to appear, rather than using a fixed sleep
         timeout = 60  # s
@@ -88,40 +170,38 @@ class StartTestCase(unittest.TestCase):
         while time.monotonic() < end_time:
             if find_window("Odemis"):
                 break
+            if not self._start_proc.is_alive():
+                self.fail("odemis-start ended early with exit code %s" % (self._start_proc.exitcode,))
             time.sleep(1)
 
-        # assert start.get_notify_object()
-        self.notify2_mocks['init'].assert_called_once_with('Odemis')
-        # assert start.BackendStarter.show_popup, internally start.BackendStarter._notif.update
-        notification_instance_mock = self.notify2_mocks['Notification'].return_value
-        notification_instance_mock.update.assert_called_with(
-            "Odemis back-end successfully started",
-            "Graphical interface will now start.",
-            "odemis"
-        )
         self.assertTrue(find_window("Odemis"))
 
+        calls = self._get_calls()
+        # start.get_notify_object()
+        init_calls = [a for n, a in calls if n == "init"]
+        self.assertEqual(init_calls, [("Odemis",)])
+        # start.BackendStarter.show_popup(), internally start.BackendStarter._notif.update()
+        update_calls = [a for n, a in calls if n == "update"]
+        self.assertTrue(update_calls, "No notification update received, all calls: %s" % (calls,))
+        self.assertEqual(update_calls[-1], ("Odemis back-end successfully started",
+                                            "Graphical interface will now start.",
+                                            "odemis"))
 
     @unittest.skip("This is a test which can only be run manually, see docstring on how to use it.")
     def test_odemis_start_with_an_error(self):
-        '''
+        """
         To run this test an error needs to be raised when starting the GUI.
         This error can add manually by adding for example "raise ValueError" to a tab which is used by SECOM. The user
         should also close the pop-up windows which show the logs so that the process 'main(["", SECOM_CONFIG])' finishes.
-        '''
-        def thread_call():
-            # Since the back-end has already started only the GUI is started.
-            self.error_code = main(["", SECOM_CONFIG])
-
-        self._gui_thread = threading.Thread(target=thread_call, name="GUI/Back-end thread")
-        self._gui_thread.daemon = False
-        self._gui_thread.start()
+        """
+        self._start_main(["", SECOM_CONFIG], mock_dialogs=False)
         time.sleep(30)  # Give the back-end & GUI time to properly start
-        time.sleep(10)  # Give the test-user time to close the pop-up dialogs for "main" in the thread to finish
+        # Give the test-user time to close the pop-up dialogs for "main" in the process to finish
+        self._start_proc.join(10)
 
         self.assertFalse(find_window("Odemis"))
-        self.assertTrue(hasattr(self, "error_code"))
-        self.assertGreater(self.error_code, 0)
+        self.assertFalse(self._start_proc.is_alive())
+        self.assertGreater(self._start_proc.exitcode, 0)
 
 
 class RunModelOptionsTestCase(unittest.TestCase):

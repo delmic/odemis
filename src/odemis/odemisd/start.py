@@ -481,8 +481,12 @@ class BackendStarter(object):
             if ret != wx.ID_EXIT:
                 self._mic.ghosts.unsubscribe(self._on_ghosts)
         except Exception:
-            # Can happen if the backend failed
-            pass
+            # Can happen if the backend failed. Log it (instead of silently
+            # swallowing it) because a failed unsubscribe leaves _on_ghosts
+            # registered on the back-end, which keeps receiving component
+            # state updates (and the underlying Pyro callback thread alive)
+            # for as long as the back-end keeps running.
+            logging.warning("Failed to unsubscribe from back-end ghosts", exc_info=True)
 
         # status = driver.get_backend_status()
         # if status == driver.BACKEND_RUNNING:
