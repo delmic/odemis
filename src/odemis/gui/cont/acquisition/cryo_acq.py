@@ -29,6 +29,7 @@ of microscope images.
 import logging
 import math
 import os
+import threading
 from builtins import str
 from concurrent import futures
 from concurrent.futures._base import CancelledError
@@ -369,9 +370,44 @@ class CryoAcquiController(object):
     def _restore_focus_positions(self) -> None:
         """
         Move the optical focus components back to the position stored before the acquisition.
+        The acquisition controls stay locked (is_acquiring True) until all the moves are finished,
+        whether they succeed or fail.
         """
+        pending = []
         for f, z in self._good_focus_pos:
-            f.moveAbs({"z": z})
+            try:
+                pending.append(f.moveAbs({"z": z}))
+            except Exception:
+                logging.exception("Failed to start restoring the focus position")
+
+        if not pending:
+            self._tab_data.main.is_acquiring.value = False
+            return
+
+        remaining = len(pending)
+        lock = threading.Lock()
+
+        def on_move_done(move_future) -> None:
+            nonlocal remaining
+            try:
+                move_future.result()
+            except Exception:
+                logging.exception("Failed to restore the focus position")
+            with lock:
+                remaining -= 1
+                last = remaining == 0
+            if last:
+                self._release_acquisition_controls()
+
+        for move_future in pending:
+            move_future.add_done_callback(on_move_done)
+
+    @call_in_wx_main
+    def _release_acquisition_controls(self) -> None:
+        """
+        Unlock the acquisition controls.
+        """
+        self._tab_data.main.is_acquiring.value = False
 
     @call_in_wx_main
     def _on_acquisition_done(self, future):
@@ -381,7 +417,6 @@ class CryoAcquiController(object):
         """
         self._acq_future = None
         self._gauge_future_conn = None
-        self._tab_data.main.is_acquiring.value = False
         self._restore_focus_positions()
 
         # try to get the acquisition data
@@ -498,7 +533,6 @@ class CryoAcquiController(object):
     def _on_feature_acquisition_done(self, future):
         self._acq_future = None
         self._gauge_future_conn = None
-        self._tab_data.main.is_acquiring.value = False
         self._restore_focus_positions()
 
         try:
