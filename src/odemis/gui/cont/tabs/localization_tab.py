@@ -291,6 +291,14 @@ class LocalizationTab(Tab):
         chamber_tab = self.main_data.getTabByName(TabName.CRYOSECOM_CHAMBER)
         chamber_tab.load_overview_streams(streams)
 
+        # Display the same acquired data in the FIBSEM tab (if present)
+        try:
+            fibsem_tab = self.main_data.getTabByName(TabName.METEOR_FIBSEM)
+        except Exception:
+            fibsem_tab = None
+        if fibsem_tab:
+            fibsem_tab.add_overview_streams(streams)
+
         # sync overview streams with correlation tab
         if len(streams) > 0:
             correlation_tab = self.main_data.getTabByName(TabName.METEOR_CORRELATION)

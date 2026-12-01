@@ -335,6 +335,20 @@ class FibsemTab(Tab):
             correlation_tab = self.main_data.getTabByName(TabName.METEOR_CORRELATION)
             correlation_tab.correlation_controller.add_streams(streams)
 
+    def add_overview_streams(self, streams):
+        """
+        Show already created overview streams (eg, acquired in the Localization tab)
+        in the Overview view. Must be called in the main GUI thread.
+        :param streams: list of StaticStream to add as overview streams
+        """
+        # Prevent _remove_deleted_acquired_streams from being called while updating the lists
+        self._stop_streams_subscriber()
+        for s in streams:
+            self.tab_data_model.overviewStreams.value.append(s)
+            self.tab_data_model.streams.value.insert(0, s)
+            self._acquired_stream_controller.showOverviewStream(s)
+        self._start_streams_subscriber()
+
     @call_in_wx_main
     def _remove_deleted_acquired_streams(self, streams):
         """
