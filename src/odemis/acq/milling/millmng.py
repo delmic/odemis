@@ -43,6 +43,7 @@ from odemis.acq.feature import (
     FEATURE_ACTIVE,
     FEATURE_READY_TO_MILL,
     CryoFeature,
+    get_feature_position_at_posture,
 )
 from odemis.acq.milling.tasks import MillingTaskSettings
 from odemis.acq.milling.patterns import (
@@ -244,13 +245,20 @@ class AutomatedMillingManager(object):
         return result
 
     def _move_to_milling_position(self, feature: CryoFeature) -> None:
+        """
+        Move the stage to the feature position in the current milling posture.
+        When working in SLM posture, the SLM position is used instead of the milling one.
+        :param feature: Feature to move to.
+        """
 
         self.check_cancelled()
         self._future.msg = f"{feature.name.value}: Moving to Milling Position"
         self._future.set_progress()
 
-        # milling position
-        stage_position = feature.get_posture_position(Posture.MILLING)
+        posture = Posture.MILLING
+        if self.pm.get_current_posture() == Posture.SLM_IMAGING:
+            posture = Posture.SLM_IMAGING
+        stage_position = get_feature_position_at_posture(pm=self.pm, feature=feature, posture=posture)
 
         # move to position
         self._run_subtask(self.stage.moveAbs, stage_position)
