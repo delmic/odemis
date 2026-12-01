@@ -55,7 +55,7 @@ from odemis.util.dataio import data_to_static_streams
 from odemis.util.licences import LICENCE_FIBSEM_ENABLED
 
 
-FIBSEM_POSTURES = [Posture.SEM_IMAGING, Posture.MILLING, Posture.FIB_IMAGING, Posture.TRENCHING]
+FIBSEM_POSTURES = [Posture.SEM_IMAGING, Posture.MILLING, Posture.FIB_IMAGING, Posture.TRENCHING, Posture.SLM_IMAGING]
 
 class FibsemTab(Tab):
 

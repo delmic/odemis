@@ -64,6 +64,7 @@ class Posture(str, Enum):
     FIB_IMAGING = "FIB IMAGING"
     FIB_VIEW_FM = "FIB-VIEW FM"
     TRENCHING = "TRENCHING"
+    SLM_IMAGING = "SLM IMAGING"
 
     def __str__(self) -> str:
         """Return the string value of the posture."""
@@ -88,12 +89,13 @@ ATOL_ROTATION_TRANSFORM = 0.04  # rad ~2.5 deg
 ATOL_LINEAR_TRANSFORM = 5e-6  # 5 um
 
 # roles that are affected by sample stage transformation
-COMPS_AFFECTED_ROLES = ["ccd", "e-beam", "ion-beam"]
+COMPS_AFFECTED_ROLES = ["ccd", "ccd-coincident", "e-beam", "ion-beam"]
 
 # fib column tilts, relative to sem column
 TFS_FIB_COLUMN_TILT = math.radians(52)
 TESCAN_FIB_COLUMN_TILT = math.radians(55)
 ZEISS_FIB_COLUMN_TILT = math.radians(54)
+TESCAN_SLM_COLUMN_TILT = math.radians(155)
 
 # These values might differ per system and would then require a configuration option per system.
 # Hardcoded for now. Note that these values correspond to the milling angle, and not the actual stage tilt.
@@ -125,6 +127,15 @@ _SCAN_ROTATION_OFFSET = {
 _CAMERA_ROTATION_COR = {
     Posture.FM_IMAGING: 0,  # Installation is calibrated for FM_IMAGING, no correction needed
     Posture.FIB_VIEW_FM: math.pi,
+}
+
+
+# Per posture: stage-bare axes which must be moved first or last, relative to the other axes.
+# The value is the direction (sign) for which the axis moves first; for the opposite direction it moves last.
+# In SLM posture, a sample-stage Y move is a mix of stage-bare y and z. When z increases it must move
+# before y, and when z decreases it must move after y.
+_STAGE_MOVE_ORDER = {
+    Posture.SLM_IMAGING: {"z": -1},
 }
 
 
@@ -342,6 +353,43 @@ class MicroscopePostureManager:
             logging.info("Move procedure is cancelled after moving %s -> %s", component.name, sub_move)
             raise CancelledError()
 
+    def move_stage_in_order(self, pos: Dict[str, float]) -> Optional[Future]:
+        """
+        Move the stage-bare to the position, with the axes in the order required by the current posture
+        (see _STAGE_MOVE_ORDER). A forced axis moves before the other axes if it moves in its "first"
+        direction, and after the other axes otherwise.
+        :param pos: the absolute stage-bare position (linear axes)
+        :returns: a cancellable future, or None if the current posture doesn't require any specific order
+        """
+        order = _STAGE_MOVE_ORDER.get(self.current_posture.value)
+        if not order:
+            return None
+
+        cur_pos = self.stage.position.value
+        first = {an: v for an, v in pos.items() if an in order and (v - cur_pos[an]) * order[an] >= 0}
+        last = {an: v for an, v in pos.items() if an in order and (v - cur_pos[an]) * order[an] < 0}
+        normal = {an: v for an, v in pos.items() if an not in order}
+        sub_moves = [(self.stage, m) for m in (first, normal, last) if m]
+        if len(sub_moves) < 2:
+            return None
+
+        f = model.CancellableFuture()
+        f.task_canceller = self._cancel_switch_posture
+        f._task_state = RUNNING
+        f._task_lock = threading.Lock()
+        f._running_subf = model.InstantaneousFuture()
+        executeAsyncTask(f, self._run_sub_moves, args=(f, sub_moves))
+        return f
+
+    def _run_sub_moves(self, future: Future, sub_moves: List[Tuple[model.Component, Dict[str, float]]]) -> None:
+        """
+        Execute the sub-moves one after the other
+        :param future: the future of the whole move
+        :param sub_moves: list of (component, absolute position)
+        """
+        for component, sub_move in sub_moves:
+            self._run_sub_move(future, component, sub_move)
+
     def _update_posture(self, position: Dict[str, float]):
         """
         Update the current posture of the microscope
@@ -377,6 +425,30 @@ class MeteorPostureManager(MicroscopePostureManager):
         stage_md = self.stage.getMetadata()
         md_calib = stage_md.get(model.MD_CALIB, {})
         self.pre_tilt = md_calib.get(model.MD_SAMPLE_PRE_TILT, None)
+        # Simultaneous Light Microscopy (SLM) is a fluoroscence imaging device that images the sample
+        # at the same time as milling. SLM imaging can be performed only at one milling angle such that
+        # it is orthogonal to the sample. The SLM is an optional device and if present, it consists of
+        # several components. It consists of a lens arm that controls the long and short axes, a focus component
+        # that controls objective stage and an align component that controls focus, lens arm in a way that it
+        # move parallel to the sample stage.
+        self._slm_focus = None
+        self._slm_arm = None
+        self._slm_available = False
+        self.slm_column_tilt = TESCAN_SLM_COLUMN_TILT
+
+        try:
+            self._slm_focus = model.getComponent(role="focus-coincident")
+            self._align_coincident = model.getComponent(role="align-coincident")
+            self._slm_arm = model.getComponent(role="lens-arm-coincident")
+            md_slm_arm = self._slm_arm.getMetadata()
+            required_slm_keys = {model.MD_FAV_POS_ACTIVE, model.MD_POS_ACTIVE_RANGE}
+            if not required_slm_keys.issubset(md_slm_arm.keys()):
+                missing_keys = required_slm_keys - md_slm_arm.keys()
+                raise ValueError(f"SLM lens arm metadata is missing the following required keys: {missing_keys}.")
+            self._slm_available = True
+        except LookupError:
+            pass
+
         self.fib_column_tilt = TFS_FIB_COLUMN_TILT
         if self.pre_tilt is not None:
             self.fm_column_tilt = self.pre_tilt + stage_md.get(model.MD_FAV_FM_POS_ACTIVE)["rx"]
@@ -428,6 +500,9 @@ class MeteorPostureManager(MicroscopePostureManager):
         # current posture va
         self.current_posture = model.VigilantAttribute(Posture.UNKNOWN)
         self.stage.position.subscribe(self._update_posture)
+        if self._slm_available:
+            # The SLM posture also depends on the lens arm position
+            self._slm_arm.position.subscribe(self._on_slm_arm_position)
 
         # Supported postures for sample stage (can be extended by the subclass)
         self.postures = (Posture.SEM_IMAGING, Posture.FM_IMAGING)
@@ -440,6 +515,7 @@ class MeteorPostureManager(MicroscopePostureManager):
                 Posture.FIB_IMAGING: self._transform_from_fm_to_fib,
                 Posture.FIB_VIEW_FM: self._transform_from_fm_to_fib_view_fm,
                 Posture.TRENCHING: self._transform_from_fm_to_trenching,
+                Posture.SLM_IMAGING: self._transform_from_fm_to_slm,
             },
             Posture.SEM_IMAGING: {
                 Posture.FM_IMAGING: self._transform_from_sem_to_fm,
@@ -447,6 +523,7 @@ class MeteorPostureManager(MicroscopePostureManager):
                 Posture.FIB_IMAGING: self._transform_from_sem_to_fib,
                 Posture.FIB_VIEW_FM: self._transform_from_sem_to_fib_view_fm,
                 Posture.TRENCHING: self._transform_from_sem_to_trenching,
+                Posture.SLM_IMAGING: self._transform_from_sem_to_slm,
             },
             Posture.MILLING: {
                 Posture.SEM_IMAGING: self._transform_from_milling_to_sem,
@@ -456,12 +533,14 @@ class MeteorPostureManager(MicroscopePostureManager):
                 Posture.FIB_IMAGING: self._transform_from_milling_to_fib,
                 Posture.FIB_VIEW_FM: self._transform_from_milling_to_fib_view_fm,
                 Posture.TRENCHING: self._transform_from_milling_to_trenching,
+                Posture.SLM_IMAGING: self._transform_from_milling_to_slm,
             },
             Posture.FIB_IMAGING: {
                 Posture.SEM_IMAGING: self._transform_from_fib_to_sem,
                 Posture.FM_IMAGING: self._transform_from_fib_to_fm,
                 Posture.MILLING: self._transform_from_fib_to_milling,
-                Posture.FIB_VIEW_FM: self._transform_from_fib_to_fib_view_fm
+                Posture.FIB_VIEW_FM: self._transform_from_fib_to_fib_view_fm,
+                Posture.SLM_IMAGING: self._transform_from_fib_to_slm,
             },
             Posture.FIB_VIEW_FM: {
                 Posture.MILLING: self._transform_from_fib_view_fm_to_milling,
@@ -477,6 +556,14 @@ class MeteorPostureManager(MicroscopePostureManager):
                 Posture.SEM_IMAGING: self._transform_from_trenching_to_sem,
                 # trenching position can be dynamically updated, so we need to support this recalculation
                 Posture.TRENCHING: self._transform_from_trenching_to_trenching,
+                Posture.SLM_IMAGING: self._transform_from_trenching_to_slm,
+            },
+            Posture.SLM_IMAGING: {
+                Posture.SEM_IMAGING: self._transform_from_slm_to_sem,
+                Posture.FM_IMAGING: self._transform_from_slm_to_fm,
+                Posture.MILLING: self._transform_from_slm_to_milling,
+                Posture.FIB_IMAGING: self._transform_from_slm_to_fib,
+                Posture.TRENCHING: self._transform_from_slm_to_trenching,
             },
             Posture.UNKNOWN: {
                 Posture.UNKNOWN: lambda x: x
@@ -539,10 +626,14 @@ class MeteorPostureManager(MicroscopePostureManager):
                 return Posture.TRENCHING
             return Posture.UNKNOWN
         if isInRange(position, stage_sem_imaging_rng, self.linear_axes):
+            # the stage bare tilt are rotation is same between milling and slm
+            # posture. In slm posture, slm objective is active.
+            if self.at_slm_imaging_posture(position):
+                return Posture.SLM_IMAGING
+            elif self.at_milling_posture(position):
+                return Posture.MILLING
             if self.at_fib_imaging_posture(position):
                 return Posture.FIB_IMAGING
-            if self.at_milling_posture(position):
-                return Posture.MILLING
             return Posture.SEM_IMAGING
         # None of the above -> unknown position
         return Posture.UNKNOWN
@@ -637,6 +728,35 @@ class MeteorPostureManager(MicroscopePostureManager):
         fm_orientation = self.get_posture_orientation(Posture.FM_IMAGING)
         return isNearPosition(pos, fm_orientation, self.rotational_axes, atol_rotation=POSTURE_ANGLE_ATOL)
 
+    def _on_slm_arm_position(self, _pos: Dict[str, float]) -> None:
+        """
+        Update the current posture when the SLM lens arm moves.
+
+        :param _pos: the new lens arm position (unused, the stage position is read again)
+        """
+        self._update_posture(self.stage.position.value)
+
+    def at_slm_imaging_posture(self, pos: Dict[str, float]) -> bool:
+        """
+        Check if at SLM posture: the stage is at the SLM orientation and the lens arm is
+        within its active range (MD_POS_ACTIVE_RANGE).
+
+        :param pos: the stage position
+        :return: True if the stage is at the slm imaging posture and lens arm in active range
+        """
+        if Posture.SLM_IMAGING not in self.postures:
+            return False
+
+        stage_slm = self.get_posture_orientation(Posture.SLM_IMAGING)
+        logging.debug("Checking SLM posture against computed orientation: %s", stage_slm)
+        if not isNearPosition(pos, stage_slm, self.rotational_axes, atol_rotation=math.radians(1.5)):
+            return False
+        md = self._slm_arm.getMetadata()
+        lens_pos = self._slm_arm.position.value
+        lens_range = md.get(model.MD_POS_ACTIVE_RANGE)
+
+        return isInRange(lens_pos, lens_range, lens_range.keys())
+
     def at_fib_view_fm_posture(self, pos: Dict[str, float]) -> bool:
         """
         Check whether the provided position is at fib-view fm posture
@@ -680,6 +800,12 @@ class MeteorPostureManager(MicroscopePostureManager):
             md = stage_md[model.MD_FAV_FM_POS_ACTIVE]
             rx = self.calculate_stage_tilt(posture=Posture.TRENCHING)
             return {"rx": rx, "rz": md["rz"]}
+        elif posture == Posture.SLM_IMAGING:
+            md = stage_md[model.MD_FAV_MILL_POS_ACTIVE]
+            rx = self.calculate_slm_stage_tilt()
+            orientation = {"rx": rx, "rz": md["rz"]}
+            logging.debug("Computed SLM posture orientation: %s", orientation)
+            return orientation
         else:
             raise ValueError(f"posture {posture} not supported for orientation retrieval")
 
@@ -790,6 +916,7 @@ class MeteorPostureManager(MicroscopePostureManager):
             Posture.FIB_IMAGING: tf_fib_im,
             Posture.MILLING: tf_sem,
             Posture.FIB_VIEW_FM: tf_sem,
+            Posture.SLM_IMAGING: tf_sem,
             Posture.UNKNOWN: tf_id
         }
         # From stage-bare to sample-stage
@@ -799,8 +926,69 @@ class MeteorPostureManager(MicroscopePostureManager):
             Posture.FIB_IMAGING: tf_fib_im_inv,
             Posture.MILLING: tf_sem_inv,
             Posture.FIB_VIEW_FM: tf_sem_inv,
+            Posture.SLM_IMAGING: tf_sem_inv,
             Posture.UNKNOWN: tf_id
         }
+
+    def _reference_slm_axes_before_engage(self, future) -> None:
+        """Reference the SLM axes immediately before every SLM engage."""
+        if Posture.SLM_IMAGING not in self.postures:
+            return
+
+        logging.info("Referencing SLM axes before engaging SLM optics.")
+        for component, axes in (
+                (self._slm_arm, ("l", "s")),
+                (self._slm_focus, ("z",)),
+        ):
+            for axis in axes:
+                with future._task_lock:
+                    if future._task_state == CANCELLED:
+                        logging.info("SLM engage referencing cancelled before axis %s on %s", axis, component.name)
+                        raise CancelledError()
+                    logging.debug("Referencing SLM axis %s on %s", axis, component.name)
+                    future._running_subf = component.reference({axis})
+                future._running_subf.result()
+
+                if future._task_state == CANCELLED:
+                    logging.info("SLM engage referencing cancelled after axis %s on %s", axis, component.name)
+                    raise CancelledError()
+
+    def _append_slm_arm_focus_moves(self,
+                                     sub_moves: List[Tuple[model.Component, Dict[str, float]]],
+                                     engage: bool) -> List[Tuple[model.Component, Dict[str, float]]]:
+        """
+        Append SLM lens/focus sub-moves and return the updated list. If there is no SLM, nothing
+        will happen.
+
+        :param sub_moves: Existing list of (component, move_dict) tuples.
+        :param engage: True to engage (active), False to retract (deactive).
+        :return: Updated sub_moves list.
+        """
+        if Posture.SLM_IMAGING not in self.postures:
+            return sub_moves
+
+        lens_md = self._slm_arm.getMetadata()
+        focus_md = self._slm_focus.getMetadata()
+
+        if engage:
+            lens_target = lens_md.get(model.MD_FAV_POS_ACTIVE, {})
+            focus_target = focus_md.get(model.MD_FAV_POS_ACTIVE, {})
+            moves = [
+                (self._slm_arm, {"s": lens_target.get("s")}),
+                (self._slm_arm, {"l": lens_target.get("l")}),
+                (self._slm_focus, {"z": focus_target.get("z")}),
+            ]
+        else:
+            lens_target = lens_md.get(model.MD_FAV_POS_DEACTIVE, {})
+            focus_target = focus_md.get(model.MD_FAV_POS_DEACTIVE, {})
+            moves = [
+                (self._slm_focus, {"z": focus_target.get("z")}),
+                (self._slm_arm, {"l": lens_target.get("l")}),
+                (self._slm_arm, {"s": lens_target.get("s")}),
+            ]
+
+        sub_moves.extend(moves)
+        return sub_moves
 
     def _initialise_offset(self):
         stage_md = self.stage.getMetadata()
@@ -943,6 +1131,9 @@ class MeteorPostureManager(MicroscopePostureManager):
 
         qpos = {"x": q[0], "y": q[1], "z": q[2]}
         return qpos
+
+    def calculate_slm_stage_tilt(self, column_tilt:float = TESCAN_SLM_COLUMN_TILT) -> float:
+        return self.pre_tilt + column_tilt - math.radians(180)
 
     def calculate_stage_tilt(
         self,
@@ -1277,6 +1468,54 @@ class MeteorPostureManager(MicroscopePostureManager):
         sem_pos = self._transform_from_trenching_to_sem(pos)
         return self._transform_from_sem_to_trenching(sem_pos)
 
+    def _transform_from_sem_to_slm(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from SEM posture to SLM posture."""
+        transformed_pos = pos.copy()
+        transformed_pos.update(self.get_posture_orientation(Posture.SLM_IMAGING))
+        return transformed_pos
+
+    def _transform_from_slm_to_sem(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from SLM posture to SEM posture."""
+        transformed_pos = pos.copy()
+        transformed_pos.update(self.get_posture_orientation(Posture.SEM_IMAGING))
+        return transformed_pos
+
+    def _transform_from_fm_to_slm(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from FM posture to SLM posture."""
+        return self._transform_from_sem_to_slm(self._transform_from_fm_to_sem(pos))
+
+    def _transform_from_slm_to_fm(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from SLM posture to FM posture."""
+        return self._transform_from_sem_to_fm(self._transform_from_slm_to_sem(pos))
+
+    def _transform_from_milling_to_slm(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from milling posture to SLM posture."""
+        transformed_pos = pos.copy()
+        transformed_pos.update(self.get_posture_orientation(Posture.SLM_IMAGING))
+        return transformed_pos
+
+    def _transform_from_slm_to_milling(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from SLM posture to milling posture."""
+        transformed_pos = pos.copy()
+        transformed_pos.update(self.get_posture_orientation(Posture.MILLING))
+        return transformed_pos
+
+    def _transform_from_fib_to_slm(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from FIB posture to SLM posture."""
+        return self._transform_from_sem_to_slm(self._transform_from_fib_to_sem(pos))
+
+    def _transform_from_slm_to_fib(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from SLM posture to FIB posture."""
+        return self._transform_from_sem_to_fib(self._transform_from_slm_to_sem(pos))
+
+    def _transform_from_slm_to_trenching(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from SLM posture to trenching posture."""
+        return self._transform_from_sem_to_trenching(self._transform_from_slm_to_sem(pos))
+
+    def _transform_from_trenching_to_slm(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """Transform from trenching posture to SLM posture."""
+        return self._transform_from_sem_to_slm(self._transform_from_trenching_to_sem(pos))
+
     def is_posture_switch_allowed(self, source_posture: Posture, target_posture: Posture) -> bool:
         """
         Check if it is allowed to move from source to target posture. This is a combination of availability of
@@ -1373,7 +1612,7 @@ class MeteorTFS1PostureManager(MeteorPostureManager):
             sem_grid1_pos.update(stage_md[model.MD_FAV_SEM_POS_ACTIVE])
             end_pos = self.to_posture(pos=sem_grid1_pos, posture=target_posture)
         elif current_posture == Posture.FM_IMAGING:
-            if target_posture in [Posture.SEM_IMAGING, Posture.MILLING, Posture.FIB_IMAGING]:
+            if target_posture in [Posture.SEM_IMAGING, Posture.MILLING, Posture.FIB_IMAGING, Posture.SLM_IMAGING]:
                 # Revert to the same Z height as before going to FM (if known)
                 deactive_fm_position = stage_md.get(model.MD_FM_POS_SAMPLE_DEACTIVE)
                 if deactive_fm_position and "z" in deactive_fm_position:
@@ -1381,7 +1620,8 @@ class MeteorTFS1PostureManager(MeteorPostureManager):
                     sample_stage_pos["z"] = deactive_fm_position["z"]
                     stage_position = self.from_sample_stage_to_stage_position(sample_stage_pos, posture=Posture.FM_IMAGING)
                 end_pos = self.to_posture(pos=stage_position, posture=target_posture)
-        elif current_posture in (Posture.SEM_IMAGING, Posture.MILLING, Posture.FIB_IMAGING, Posture.FIB_VIEW_FM):
+
+        elif current_posture in (Posture.SEM_IMAGING, Posture.MILLING, Posture.FIB_IMAGING, Posture.FIB_VIEW_FM, Posture.SLM_IMAGING):
             if target_posture in self.postures:
                 end_pos = self.to_posture(pos=stage_position, posture=target_posture)
 
@@ -1513,6 +1753,7 @@ class MeteorTFS1PostureManager(MeteorPostureManager):
             # get the set point position
             current_position = self.stage.position.value
             target_position = self.get_target_position(target_posture)
+            slm_engage_index: Optional[int] = None
 
             # If at some "weird" position, it's quite unsafe. We consider the targets
             # LOADING and SEM_IMAGING safe to go. So if not going there, first pass
@@ -1524,6 +1765,7 @@ class MeteorTFS1PostureManager(MeteorPostureManager):
                     target_pos_sem = self.get_target_position(Posture.SEM_IMAGING)
                     if not isNearPosition(self.focus.position.value, focus_deactive, self.focus.axes):
                         sub_moves.append((self.focus, focus_deactive))
+                    sub_moves = self._append_slm_arm_focus_moves(sub_moves, engage=False)
                     sub_moves.append((self.stage, filter_dict({'x', 'y', 'z'}, target_pos_sem)))
                     sub_moves.append((self.stage, filter_dict({'rx', 'rz'}, target_pos_sem)))
 
@@ -1533,10 +1775,11 @@ class MeteorTFS1PostureManager(MeteorPostureManager):
                 # TODO: probably a better way would be to forbid grid switching if not in SEM/FM imaging posture
                 sub_moves.append((self.stage, filter_dict({'x', 'y', 'z'}, target_position)))
                 sub_moves.append((self.stage, filter_dict({'rx', 'rz'}, target_position)))
-            elif target_posture in (Posture.LOADING, Posture.SEM_IMAGING, Posture.FM_IMAGING, Posture.MILLING, Posture.FIB_IMAGING, Posture.FIB_VIEW_FM):
+            elif target_posture in (Posture.LOADING, Posture.SEM_IMAGING, Posture.FM_IMAGING, Posture.MILLING, Posture.FIB_IMAGING, Posture.FIB_VIEW_FM, Posture.SLM_IMAGING):
                 # Park the focuser for safety
                 if not isNearPosition(self.focus.position.value, focus_deactive, self.focus.axes):
                     sub_moves.append((self.focus, focus_deactive))
+                sub_moves = self._append_slm_arm_focus_moves(sub_moves, engage=False)
 
                 if (type(self) == MeteorTFS1PostureManager):
                     if current_posture == Posture.SEM_IMAGING and target_posture == Posture.FM_IMAGING:
@@ -1609,12 +1852,18 @@ class MeteorTFS1PostureManager(MeteorPostureManager):
                 if target_posture in FM_POSTURES:
                     # Engage the focuser
                     sub_moves.append((self.focus, focus_active))
+                elif target_posture == Posture.SLM_IMAGING:
+                    slm_engage_index = len(sub_moves)
+                    # Engage the SLM lens and focus as last move
+                    sub_moves = self._append_slm_arm_focus_moves(sub_moves, engage=True)
             else:
                 raise ValueError(f"Unsupported move to target {target_posture}")
 
             # run the moves
             logging.info("Moving from position {} to position {}.".format(current_posture, target_posture))
-            for component, sub_move in sub_moves:
+            for index, (component, sub_move) in enumerate(sub_moves):
+                if slm_engage_index is not None and index == slm_engage_index:
+                    self._reference_slm_axes_before_engage(future)
                 self._run_sub_move(future, component, sub_move)
         except CancelledError:
             logging.info("CryoSwitchSamplePosition cancelled.")
@@ -1656,6 +1905,8 @@ class MeteorTFS3PostureManager(MeteorTFS1PostureManager):
         self.postures = [Posture.SEM_IMAGING, Posture.FM_IMAGING]
         # These positions are "optional", and only used with Odemis advanced
         if ODEMIS_ADVANCED_FLAG:
+            if self._slm_available:
+                self.postures.append(Posture.SLM_IMAGING)
             if model.MD_FAV_MILL_POS_ACTIVE in stage_md:
                 self.postures.append(Posture.MILLING)
             if model.MD_FAV_FIB_POS_ACTIVE in stage_md:
@@ -2212,6 +2463,8 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
         self.postures = [Posture.SEM_IMAGING, Posture.FM_IMAGING]
         # The milling-related postures are only available with Odemis advanced
         if ODEMIS_ADVANCED_FLAG:
+            if self._slm_available:
+                self.postures.append(Posture.SLM_IMAGING)
             if model.MD_FAV_MILL_POS_ACTIVE in stage_md:
                 self.postures.append(Posture.MILLING)
                 self.postures.append(Posture.TRENCHING)
@@ -2288,8 +2541,16 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
             tf_mill = tf_id
             tf_fib_view_fm = tf_id
 
+        if self._slm_available:
+            rx_slm = self.get_posture_orientation(Posture.SLM_IMAGING)["rx"]
+            tf_tilt = self._get_tilt_transformation(-pre_tilt, rx_slm)
+            tf_slm = tf_reverse @ tf_tilt @ tf_sr
+        else:
+            tf_slm = tf_id
+
         tf_mill_inv = numpy.linalg.inv(tf_mill)
         tf_fib_view_fm_inv = numpy.linalg.inv(tf_fib_view_fm)
+        tf_slm_inv = numpy.linalg.inv(tf_slm)
 
         logging.debug(f"tf_matrix: {tf_fm}, tf_sem: {tf_sem}, tf_mill: {tf_mill}")
 
@@ -2300,6 +2561,7 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
             Posture.MILLING: tf_mill,
             Posture.FIB_VIEW_FM: tf_fib_view_fm,
             Posture.TRENCHING: tf_fib_im,
+            Posture.SLM_IMAGING: tf_slm,
             Posture.UNKNOWN: tf_id,
         }
         # From stage-bare to sample-stage
@@ -2308,6 +2570,7 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
             Posture.SEM_IMAGING: tf_sem_inv,
             Posture.MILLING: tf_mill_inv,
             Posture.FIB_VIEW_FM: tf_fib_view_fm_inv,
+            Posture.SLM_IMAGING: tf_slm_inv,
             Posture.TRENCHING: tf_fib_im_inv,
             Posture.UNKNOWN: tf_id,
         }
@@ -2489,11 +2752,14 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
 
         return transformed_pos
 
-    def _transform_from_sem_to_milling(self, pos: Dict[str, float]) -> Dict[str, float]:
+    def _transform_from_sem_to_milling(self, pos: Dict[str, float],
+                                       posture: Posture = Posture.MILLING) -> Dict[str, float]:
         """
         Transforms the current stage position from the SEM imaging area to the
-        milling imaging area.
+        milling imaging area. The same transformation is used for the SLM imaging area,
+        which only differs by its tilt.
         :param pos: the current stage position.
+        :param posture: the target posture, either MILLING or SLM_IMAGING.
         :return: the transformed position.
         """
         if "rx" not in pos:
@@ -2504,12 +2770,11 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
 
         # Call out calibrated values and stage tilt and rotation angles
         calibrated_values = stage_md[model.MD_CALIB]
-        mill_pos_active = self.get_posture_orientation(Posture.MILLING)
+        mill_pos_active = self.get_posture_orientation(posture)
 
         # Define values that are used more than once
         rx_sem = pos["rx"]  # Current tilt angle (can differ per point of interest)
-        rx_mill = self.calculate_stage_tilt(posture=Posture.MILLING)
-        mill_pos_active["rx"] = rx_mill  # update the computed rx based on the milling angle
+        rx_mill = mill_pos_active["rx"]  # computed from the milling angle (or the SLM tilt)
 
         z_ct = calibrated_values["z_ct"]
         b_y = calibrated_values["b_y"]
@@ -2535,6 +2800,39 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
         transformed_pos.update(mill_pos_active)
 
         return transformed_pos
+
+    def _transform_from_sem_to_slm(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """
+        Transforms the stage position from SEM imaging to SLM imaging, using the SLM tilt.
+        :param pos: the current stage position.
+        :return: the transformed position.
+        """
+        return self._transform_from_sem_to_milling(pos, posture=Posture.SLM_IMAGING)
+
+    def _transform_from_slm_to_sem(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """
+        Transforms the stage position from SLM imaging to SEM imaging. As the current rx is
+        read from pos, the milling transformation is valid as is.
+        :param pos: the current stage position.
+        :return: the transformed position.
+        """
+        return self._transform_from_milling_to_sem(pos)
+
+    def _transform_from_milling_to_slm(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """
+        Transforms the stage position from milling to SLM imaging.
+        :param pos: the current stage position.
+        :return: the transformed position.
+        """
+        return self._transform_from_sem_to_slm(self._transform_from_milling_to_sem(pos))
+
+    def _transform_from_slm_to_milling(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """
+        Transforms the stage position from SLM imaging to milling.
+        :param pos: the current stage position.
+        :return: the transformed position.
+        """
+        return self._transform_from_sem_to_milling(self._transform_from_slm_to_sem(pos))
 
     def _transform_from_milling_to_sem(self, pos: Dict[str, float]) -> Dict[str, float]:
         """
@@ -2762,6 +3060,7 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
 
             # get the set point position
             target_position = self.get_target_position(target_posture)
+            slm_engage_index: Optional[int] = None
 
             # In many cases, to move safely, we force the stage Z to go down first + extra margin,
             # do the actual moves, and then move back up. But on Tescan (stage-bare), the Z axis
@@ -2784,7 +3083,7 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
                     target_pos_sem = self.get_target_position(Posture.SEM_IMAGING)
                     if not isNearPosition(self.focus.position.value, focus_deactive, self.focus.axes):
                         sub_moves.append((self.focus, focus_deactive))
-
+                    sub_moves = self._append_slm_arm_focus_moves(sub_moves, engage=False)
                     sub_moves.append((self.stage, {'z': safety_z}))
                     sub_moves.append((self.stage, filter_dict({'x', 'y', 'rx', 'rz'}, target_pos_sem)))
                     # Don't move in Z of Posture.SEM_IMAGING, as it'll move down first to safety_z later
@@ -2807,10 +3106,12 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
                 Posture.MILLING,
                 Posture.FIB_VIEW_FM,
                 Posture.TRENCHING,
+                Posture.SLM_IMAGING,
             ):
                 # Park the focuser for safety
                 if not isNearPosition(self.focus.position.value, focus_deactive, self.focus.axes):
                     sub_moves.append((self.focus, focus_deactive))
+                sub_moves = self._append_slm_arm_focus_moves(sub_moves, engage=False)
 
                 # In the Odemis Standard case, which doesn't distinguish between SEM_IMAGING and MILLING,
                 # the user might have changed the tilt/rotation of the stage while in SEM mode,
@@ -2825,9 +3126,24 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
                         self.stage.updateMetadata({model.MD_FAV_SEM_POS_ACTIVE: pos_rotation})
 
                 # Same order in every case:
-                sub_moves.append((self.stage, {'z': safety_z}))  # Move Z to really low position
-                sub_moves.append((self.stage, filter_dict({'x', 'y', 'rx', 'rz'}, target_position)))  # Do all moves simultaneously
-                sub_moves.append((self.stage, filter_dict({'z'}, target_position)))  # Move the final Z
+                # MILLING <-> SLM: if the orientation is the same, only the sample plane position changes,
+                # so no need to go via the safety Z. Otherwise, the tilt is corrected in the move.
+                same_orientation = False
+                if {current_posture, target_posture} == {Posture.MILLING, Posture.SLM_IMAGING}:
+                    orient_mill = self.get_posture_orientation(Posture.MILLING)
+                    orient_slm = self.get_posture_orientation(Posture.SLM_IMAGING)
+                    same_orientation = isNearPosition(orient_mill, orient_slm, {'rx', 'rz'})
+                    if not same_orientation:
+                        logging.info("Correcting tilt/rotation between MILLING %s and SLM %s",
+                                     orient_mill, orient_slm)
+
+                if same_orientation:
+                    sub_moves.append((self.stage, filter_dict({'x', 'y', 'z'}, target_position)))
+                else:
+                    sub_moves.append((self.stage, {'z': safety_z}))  # Move Z to really low position
+                    sub_moves.append((self.stage, filter_dict({'x', 'y', 'rx', 'rz'},
+                                                              target_position)))  # Do all moves simultaneously
+                    sub_moves.append((self.stage, filter_dict({'z'}, target_position)))  # Move the final Z
 
                 if target_posture in FM_POSTURES:
                     if self.shutter is not None:
@@ -2835,12 +3151,19 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
                         self.shutter.value = False  # False = retracted (open), blocking call
                     # Engage the focuser as last move
                     sub_moves.append((self.focus, focus_active))
+
+                if target_posture == Posture.SLM_IMAGING:
+                    slm_engage_index = len(sub_moves)
+                    # Engage the SLM lens and focus as last move
+                    sub_moves = self._append_slm_arm_focus_moves(sub_moves, engage=True)
             else:
                 raise ValueError(f"Unsupported move to target {target_posture}")
 
             # run the moves
             logging.info("Moving from position %s to position %s.",current_posture, target_posture)
-            for component, sub_move in sub_moves:
+            for index, (component, sub_move) in enumerate(sub_moves):
+                if slm_engage_index is not None and index == slm_engage_index:
+                    self._reference_slm_axes_before_engage(future)
                 self._run_sub_move(future, component, sub_move)
 
             # Handle shutter when transitioning to MILLING, SEM imaging and TRENCHING positions, coming from FM.
@@ -3184,6 +3507,9 @@ class SampleStage(model.Actuator):
                                                 unit=("m", "m", "m"),  readonly=True)
         # it's just a conversion from the dep's position
         self._stage_bare.position.subscribe(self._updatePosition, init=True)
+        # The posture can change without the stage moving (eg, when only the SLM objective is engaged),
+        # in which case the sample stage position must be recomputed with the transform of the new posture.
+        self._pm.current_posture.subscribe(self._onPostureChange)
 
         if model.hasVA(self._stage_bare, "speed"):
             speed_axes = set(sample_stage_axes.keys())
@@ -3193,6 +3519,13 @@ class SampleStage(model.Actuator):
             else:
                 logging.info("Axes %s of dependency are missing from .speed, so not providing it",
                              set(self.axes) - speed_axes)
+
+    def _onPostureChange(self, posture: Posture) -> None:
+        """
+        Update the position VA when the posture changes, as the transform depends on it
+        :param posture: the new posture (unused, recomputed from the stage position)
+        """
+        self._updatePosition(self._stage_bare.position.value)
 
     def _updatePosition(self, pos_dep):
         """
@@ -3250,6 +3583,11 @@ class SampleStage(model.Actuator):
         # Only the linear axes are necessary for the move, so drop the others (to avoid extraneous moves)
         shift_stage = filter_dict(LINEAR_AXES, shift_stage)
         logging.debug("converted relative move from %s to %s", shift, shift_stage)
+        # Some postures require a specific order between the axes (executed as absolute moves)
+        cur_pos = self._stage_bare.position.value
+        f = self._pm.move_stage_in_order({an: cur_pos[an] + v for an, v in shift_stage.items()})
+        if f is not None:
+            return f
         return self._stage_bare.moveRel(shift_stage, **kwargs)
 
     def moveAbs(self, pos: Dict[str, float], **kwargs) -> Future:
@@ -3268,6 +3606,9 @@ class SampleStage(model.Actuator):
         # Only the linear axes are necessary for the move, so drop the others (to avoid extraneous moves)
         pos_stage = filter_dict(LINEAR_AXES, pos_stage)
         logging.debug("converted absolute move from %s to %s", pos, pos_stage)
+        f = self._pm.move_stage_in_order(pos_stage)
+        if f is not None:
+            return f
         return self._stage_bare.moveAbs(pos_stage, **kwargs)
 
     def moveRelChamberCoordinates(self, shift: Dict[str, float]) -> Future:
