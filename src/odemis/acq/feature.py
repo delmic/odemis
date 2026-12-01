@@ -1054,13 +1054,16 @@ class CryoFeatureAcquisitionTask(object):
         """Estimate the movement time for the acquisition task."""
 
         # calculate the time to move between each position
+        posture = Posture.FM_IMAGING
+        if self.pm.get_current_posture() == Posture.SLM_IMAGING:
+            posture = Posture.SLM_IMAGING
         positions = []
         for f in self.features:
             if f.status.value == FEATURE_DEACTIVE:
                 continue
             positions.append(get_feature_position_at_posture(pm=self.pm,
                                                              feature=f,
-                                                             posture=Posture.FM_IMAGING))
+                                                             posture=posture))
 
         stage_movement_time = 0
         for start, end in zip(positions[0:-1], positions[1:]):
@@ -1105,8 +1108,9 @@ class CryoFeatureAcquisitionTask(object):
                 current_posture = self.pm.get_current_posture()
                 logging.debug(f"Current Posture: {current_posture}")
 
-                if current_posture not in [Posture.FM_IMAGING, Posture.FIB_VIEW_FM]:
-                    raise ValueError(f"Currently only supported when at {Posture.FM_IMAGING} posture")
+                if current_posture not in [Posture.FM_IMAGING, Posture.FIB_VIEW_FM, Posture.SLM_IMAGING]:
+                    raise ValueError(f"Currently only supported when at {Posture.FM_IMAGING} "
+                                     f"or {Posture.SLM_IMAGING} posture")
                     # TODO: enable this when the cryo switch is fixed
                     logging.debug(
                         f"Moving to {Posture.FM_IMAGING} from {current_posture}"
