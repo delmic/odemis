@@ -23,7 +23,7 @@ import collections
 import logging
 import math
 from concurrent.futures import CancelledError
-from typing import Dict
+from typing import Dict, List
 
 import numpy
 import wx
@@ -39,7 +39,7 @@ from odemis.acq.stream import (
     LiveStream,
     SEMStream,
     StaticFIBStream,
-    StaticSEMStream,
+    StaticStream,
 )
 from odemis.gui import conf
 from odemis.gui.comp.buttons import BTN_TOGGLE_COMPLETE, BTN_TOGGLE_OFF, BTN_TOGGLE_PROGRESS
@@ -292,7 +292,7 @@ class FibsemTab(Tab):
              {"name": "Overview",
               "cls": guimod.FeatureOverviewView,
               "stage": main_data.stage,
-              "stream_classes": StaticSEMStream,
+              "stream_classes": StaticStream,
               }),
             (viewports[3],
              {"name": "FeatureView",
@@ -334,6 +334,20 @@ class FibsemTab(Tab):
         if len(streams) > 0 and self.main_data.role == "meteor":
             correlation_tab = self.main_data.getTabByName(TabName.METEOR_CORRELATION)
             correlation_tab.correlation_controller.add_streams(streams)
+
+    def add_overview_streams(self, streams: List[StaticStream]):
+        """
+        Show already created overview streams (eg, acquired in the Localization tab)
+        in the Overview view. Must be called in the main GUI thread.
+        :param streams: list of StaticStream to add as overview streams
+        """
+        # Prevent _remove_deleted_acquired_streams from being called while updating the lists
+        self._stop_streams_subscriber()
+        for s in streams:
+            self.tab_data_model.overviewStreams.value.append(s)
+            self.tab_data_model.streams.value.insert(0, s)
+            self._acquired_stream_controller.showOverviewStream(s)
+        self._start_streams_subscriber()
 
     @call_in_wx_main
     def _remove_deleted_acquired_streams(self, streams):
