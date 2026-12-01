@@ -39,7 +39,6 @@ import odemis.gui
 import odemis.gui.conf.file
 import odemis.gui.model as guimodel
 from odemis import model
-from odemis.acq.move import Posture
 from odemis.acq.feature import CryoFeature, load_feature_streams_from_disk
 from odemis.acq.move import Posture
 from odemis.acq.stream import StaticSEMStream, StaticStream
@@ -2122,17 +2121,17 @@ class CryoStreamsController(SecomStreamsController):
         z-stack focuser is the SLM focus.
         """
         if self._is_slm_posture():
-            logging.debug("SLM components enabled for imaging")
             ccd = self._main_data_model.ccd_coincident
             light = self._main_data_model.light_coincident
             light_filter = self._main_data_model.filter_coincident
             zstack_focuser = self._main_data_model.focus_coincident
             focuser = self._main_data_model.get_posture_focuser()
             if all((ccd, light, light_filter, zstack_focuser, focuser)):
-                logging.debug("FM components enabled for imaging")
+                logging.debug("SLM components enabled for imaging")
                 return ccd, light, light_filter, focuser, zstack_focuser
 
         focuser = self._main_data_model.focus
+        logging.debug("FM components enabled for imaging")
         return (
             self._main_data_model.ccd,
             self._main_data_model.light,

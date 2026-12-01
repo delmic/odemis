@@ -441,7 +441,7 @@ class MeteorPostureManager(MicroscopePostureManager):
             self._align_coincident = model.getComponent(role="align-coincident")
             self._slm_arm = model.getComponent(role="lens-arm-coincident")
             md_slm_arm = self._slm_arm.getMetadata()
-            required_slm_keys = {model.MD_FAV_POS_ACTIVE, model.MD_POS_ACTIVE_RANGE}
+            required_slm_keys = {model.MD_FAV_POS_ACTIVE, model.MD_FAV_POS_DEACTIVE, model.MD_POS_ACTIVE_RANGE}
             if not required_slm_keys.issubset(md_slm_arm.keys()):
                 missing_keys = required_slm_keys - md_slm_arm.keys()
                 raise ValueError(f"SLM lens arm metadata is missing the following required keys: {missing_keys}.")
