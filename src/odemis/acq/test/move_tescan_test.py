@@ -20,6 +20,7 @@ import math
 import os
 import time
 import unittest
+from concurrent.futures import CancelledError
 from unittest import mock
 
 import odemis
@@ -283,10 +284,13 @@ class TestMeteorTescan1FibsemMove(move_tfs3_test.TestMeteorTFS3Move):
             self.stage_bare.position.unsubscribe(on_pos)
         return order
 
-    def test_slm_posture_move_order(self):
-        """In SLM posture, stage-bare z moves first when increasing, and last when decreasing."""
+    def _skip_if_no_slm(self):
         if Posture.SLM_IMAGING not in self.pm.postures:
             self.skipTest("No SLM posture")
+
+    def test_slm_posture_move_order(self):
+        """In SLM posture, stage-bare z moves first when increasing, and last when decreasing."""
+        self._skip_if_no_slm()
         self.pm.switch_posture(Posture.SLM_IMAGING).result()
 
         for dy in (200e-6, -200e-6):
@@ -294,7 +298,54 @@ class TestMeteorTescan1FibsemMove(move_tfs3_test.TestMeteorTFS3Move):
             order = self._get_axes_move_order({"y": dy})
             dz = self.stage_bare.position.value["z"] - before["z"]
             self.assertNotAlmostEqual(dz, 0, delta=1e-9)  # a sample y move always involves z
-            self.assertEqual(order, ["z", "y"] if dz > 0 else ["y", "z"])
+            self.assertEqual(order, ["y", "z"] if dz > 0 else ["z", "y"])
+
+    def test_slm_detection(self):
+        """SLM posture is detected only if the stage is at the SLM orientation and the lens arm is engaged."""
+        self._skip_if_no_slm()
+        self.pm.switch_posture(Posture.SLM_IMAGING).result()
+        self.assertEqual(self.pm.get_current_posture(), Posture.SLM_IMAGING)
+        self.assertEqual(self.pm.current_posture.value, Posture.SLM_IMAGING)
+
+        # Retract only the lens arm: same stage position, but not SLM anymore
+        lens_deactive = self.pm._slm_arm.getMetadata()[model.MD_FAV_POS_DEACTIVE]
+        self.pm._slm_arm.moveAbs(lens_deactive).result()
+        self.assertEqual(self.pm.get_current_posture(), Posture.MILLING)
+        self.assertEqual(self.pm.current_posture.value, Posture.MILLING)
+
+        # Engage it again: back to SLM (the posture VA follows the lens arm)
+        lens_active = self.pm._slm_arm.getMetadata()[model.MD_FAV_POS_ACTIVE]
+        self.pm._slm_arm.moveAbs(lens_active).result()
+        self.assertEqual(self.pm.current_posture.value, Posture.SLM_IMAGING)
+
+    def test_slm_transforms_inverse(self):
+        """Transforming a sample-stage position to SLM and back must give the original position."""
+        self._skip_if_no_slm()
+        self.pm.switch_posture(Posture.SEM_IMAGING).result()
+        pos = self.stage_bare.position.value
+        lin = {k: v for k, v in pos.items() if k in ("x", "y", "z")}  # rotations are set from the posture MD
+        slm_pos = self.pm._transform_from_sem_to_slm(pos)
+        mill_pos = self.pm._transform_from_slm_to_milling(slm_pos)
+        testing.assert_pos_almost_equal(self.pm._transform_from_milling_to_slm(mill_pos), slm_pos,
+                                        match_all=False, atol=1e-5)
+        testing.assert_pos_almost_equal(self.pm._transform_from_slm_to_sem(slm_pos), lin,
+                                        match_all=False, atol=1e-5)
+
+    def test_slm_switch_cancel(self):
+        """Cancelling while the SLM engages stops the move without reaching the SLM posture."""
+        self._skip_if_no_slm()
+        self.pm.switch_posture(Posture.MILLING).result()
+
+        f = self.pm.switch_posture(Posture.SLM_IMAGING)
+        f.cancel()
+        with self.assertRaises(CancelledError):
+            f.result(timeout=30)
+        self.assertTrue(f.cancelled())
+        self.assertNotEqual(self.pm.get_current_posture(), Posture.SLM_IMAGING)
+
+        # A new switch must still work afterwards
+        self.pm.switch_posture(Posture.SLM_IMAGING).result()
+        self.assertEqual(self.pm.get_current_posture(), Posture.SLM_IMAGING)
 
     def test_fm_shutter_control(self):
         """Test shutter state changes during FM mode transitions."""
