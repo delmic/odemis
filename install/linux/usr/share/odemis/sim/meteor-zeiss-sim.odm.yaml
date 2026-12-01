@@ -5,7 +5,7 @@
     class: Microscope,
     role: meteor,
     children: [
-        "AntiBacklash Stage",
+        "Ordered Stage",
         "Meteor Stage",
         "Optical Objective",
         "Optical Focus",
@@ -55,14 +55,34 @@
     },
 }
 
+# Anti-backlash on the M axis: every M move always finishes in the + direction
+# (away from the pole-piece). A move in the - direction goes 50 µm further,
+# then comes back by +50 µm. Moves in the + direction are done directly.
+# Note: this reduces the M range to [0.05 mm, 13 mm].
 "AntiBacklash Stage": {
     class: actuator.AntiBacklashActuator,
-    role: stage-bare,
+    role: null,
     init: {
-        # Force a move on the m axis to always finish by +10µm to workaround the backlash.
-        backlash: {},  # Other axes have no anti-backlash
+        backlash: {"m": 50.e-6},  # m, other axes have no anti-backlash
     },
     dependencies: {"slave": "Stage"},
+}
+
+# The M axis of the Zeiss stage is much slower than the Y axis. As "Linked YM"
+# moves both axes together, in FM posture a simultaneous move could bring the
+# sample into the FM objective. So the M axis is always moved on its own:
+# first when going in the + direction (away from the pole-piece), and last when
+# going in the - direction. All the other axes are moved together in between.
+# It wraps the "AntiBacklash Stage", so the anti-backlash moves of M are
+# always done within the M step, never at the same time as Y.
+"Ordered Stage": {
+    class: actuator.ForcedOrderActuator,
+    role: stage-bare,
+    init: {
+        # axis -> direction (sign) in which the axis must be moved *first*
+        forced_axes: {"m": 1},
+    },
+    dependencies: {"slave": "AntiBacklash Stage"},
     metadata: {
         # Loading position:
         FAV_POS_DEACTIVE: { 'rx': 0.0, 'rm': 0.7417649320975901, 'x': 54.976e-3, 'y': 56.806e-3, 'z': 0.0, 'm': 7.060e-3 }, # To be filled in based on integration data, rm is 42.5°
@@ -84,18 +104,18 @@
     class: actuator.ConvertStage,
     role: null,
     dependencies: {
-        "under": "AntiBacklash Stage"
+        "under": "Ordered Stage"
     },
     init: {
       axes: [ "y", "m" ], # name of the axes in the dependency, mapped to x,y (if identity transformation)
       rotation: 0.4537856055185, # rad , 26° 
     },
 }
-# not sure if all z will be changed to m below, for now m is used
+
 "Meteor Stage": {
     class: actuator.MultiplexActuator,
     role: stage,
-    dependencies: { "x": "AntiBacklash Stage", "y": "Linked YM", "z": "Linked YM", },
+    dependencies: { "x": "Ordered Stage", "y": "Linked YM", "z": "Linked YM", },
     init: {
         axes_map: { "x": "x", "y": "x", "z": "y",},
         # inverted: ["x", "y"],  # TODO: check
