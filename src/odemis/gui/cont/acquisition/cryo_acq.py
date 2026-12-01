@@ -145,6 +145,8 @@ class CryoAcquiController(object):
 
         # common VA's
         self._tab_data.filename.subscribe(self._on_filename, init=True)
+        # Checked state of streams temporarily hidden from the list (posture change)
+        self._hidden_checked: Dict[Stream, bool] = {}
         self._tab_data.streams.subscribe(self._on_streams_change, init=True)
         # The streams listed depend on the posture (FM or SLM optics)
         self._tab_data.main.posture_manager.current_posture.subscribe(self._on_posture_change)
@@ -684,6 +686,10 @@ class CryoAcquiController(object):
             item_stream = self._panel.streams_chk_list.GetClientData(i)
             if item_stream not in streams or not self._is_stream_for_posture(item_stream):
                 self._panel.streams_chk_list.Delete(i)
+                if item_stream in streams:
+                    self._hidden_checked[item_stream] = item_stream in self._acquiStreams.value
+                else:
+                    self._hidden_checked.pop(item_stream, None)
                 if item_stream in self._acquiStreams.value:
                     self._acquiStreams.value.remove(item_stream)
                 # unsubscribe the settings VA's of this removed stream
@@ -707,8 +713,9 @@ class CryoAcquiController(object):
                 # The list may hold fewer items than .streams (streams of the other posture are hidden)
                 pos = min(i, self._panel.streams_chk_list.GetCount())
                 self._panel.streams_chk_list.Insert(s.name.value, pos, s)
-                self._panel.streams_chk_list.Check(pos)
-                self._acquiStreams.value.append(s)
+                if self._hidden_checked.pop(s, True):
+                    self._panel.streams_chk_list.Check(pos)
+                    self._acquiStreams.value.append(s)
                 # subscribe the name and wavelength VA's of this added stream
                 for va in self._get_wavelength_vas(s):
                     va.subscribe(self._on_stream_wavelength, init=False)
