@@ -105,7 +105,7 @@ def validate_system_state(state: dict) -> None:
             raise ValueError(f"Milling system state is missing stage-bare.position.{axis}.")
 
 
-def restore_system_state(state: dict) -> None:
+def restore_system_state(state: dict, *, restore_focus: bool = True) -> None:
     """Restore recorded imaging settings, leaving the sample stage in place.
 
     Activate all beam presets before restoring scan settings or focus, regardless
@@ -114,16 +114,17 @@ def restore_system_state(state: dict) -> None:
     restoration to the caller.
 
     :param state: Imaging settings captured immediately before milling, indexed by role.
+    :param restore_focus: Whether to restore SEM and FIB focus. Defaults to True.
     :raises RuntimeError: One or more recorded settings could not be restored.
     """
     failures = []
     settings = []
     for key, component in get_milling_components().items():
-        if key == "stage-bare":
+        if key == "stage-bare" or (not restore_focus and key in ("ebeam-focus", "ion-focus")):
             continue
         vas = model.getVAs(component)
         settings.extend((key, component, vas, field) for field in COMPONENT_FIELDS[key])
-    # Restore all beam presets before focus settings, regardless of component enumeration order.
+    # Restore all beam presets before scan settings or focus, regardless of component enumeration order.
     settings.sort(key=lambda setting: setting[3] != "beamPreset")
     for key, component, vas, field in settings:
         entry = state.get(key, {}).get(field)
