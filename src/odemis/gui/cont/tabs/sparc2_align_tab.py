@@ -58,7 +58,7 @@ from odemis.gui.cont.stream_bar import StreamBarController
 from odemis.gui.cont.tabs._constants import MIRROR_AXES_LS, MIRROR_ONPOS_RADIUS, get_mirror_pos_parked
 from odemis.gui.cont.tabs.tab import Tab
 from odemis.gui.util import call_in_wx_main, wxlimit_invocation
-from odemis.gui.util.widgets import AxisConnector, ProgressiveFutureConnector
+from odemis.gui.util.widgets import AxisConnector, ProgressiveFutureConnector, VigilantAttributeConnector
 from odemis.gui.util.wx_adapter import fix_static_text_clipping
 from odemis.util import almost_equal, driver, limit_invocation, spot, units
 
@@ -858,6 +858,13 @@ class Sparc2AlignTab(Tab):
             self.panel.gauge_auto_align.SetRange(100)
             self.panel.btn_auto_align.Bind(wx.EVT_BUTTON, self._on_btn_auto_align)
             self._mirror_auto_align_future = model.InstantaneousFuture()
+            self.panel.btn_link_ebeam_focus_stage.Show(True)
+            # The e-beam focus is moved by the EBeamFocusStageLinkController, shared with the other tabs
+            self._ebeam_focus_link_vac = VigilantAttributeConnector(
+                main_data.ebeam_focus_follows_stage,
+                self.panel.btn_link_ebeam_focus_stage,
+                events=wx.EVT_BUTTON,
+            )
             logging.debug("Mirror auto-alignment enabled.")
 
 
@@ -1234,6 +1241,7 @@ class Sparc2AlignTab(Tab):
 
             self.panel.pnl_mirror.Show(True)
             if self._support_mirror_auto_align:
+                self.panel.btn_link_ebeam_focus_stage.Show(True)
                 self.panel.btn_auto_align.Show(True)
                 self.panel.gauge_auto_align.Show(True)
 
@@ -1265,6 +1273,7 @@ class Sparc2AlignTab(Tab):
                 self._mirror_settings_controller.enable(False)
             self.panel.pnl_mirror.Show(True)
             if self._support_mirror_auto_align:
+                self.panel.btn_link_ebeam_focus_stage.Show(True)
                 self.panel.btn_auto_align.Show(True)
                 self.panel.gauge_auto_align.Show(True)
 
@@ -1522,6 +1531,7 @@ class Sparc2AlignTab(Tab):
                 self._mirror_settings_controller.enable(False)
             self.panel.pnl_mirror.Show(True)
             # Even if the mirror auto-alignment is supported, we don't support it in Tunnel mode.
+            self.panel.btn_link_ebeam_focus_stage.Show(False)
             self.panel.btn_auto_align.Show(False)
             self.panel.gauge_auto_align.Show(False)
 
