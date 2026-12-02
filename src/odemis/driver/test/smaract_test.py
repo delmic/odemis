@@ -20,6 +20,7 @@ You should have received a copy of the GNU General Public License along with
 Odemis. If not, see http://www.gnu.org/licenses/.
 '''
 import logging
+import math
 import tempfile
 
 from odemis.driver import smaract
@@ -666,11 +667,36 @@ class TestMCS2(unittest.TestCase):
         pos_after_move = self.dev.position.value
         testing.assert_pos_almost_equal(expected_pos, pos_after_move, **COMP_ARGS)
 
+class TestMCS2NoDev(unittest.TestCase):
+    """
+    Tests cases for the SmarAct MCS2 controller without an actual device
+    """
+
     def test_param_file_nofile(self):
         # check if forcing a ValueError is the result of a file that does not exist
         with self.assertRaises(ValueError):
-            CONFIG_3DOF['param_file'] = "nonexistingfile.mcs2.tsv"
-            smaract.MCS2(**CONFIG_3DOF)
+            kwargs = CONFIG_3DOF.copy()
+            kwargs['param_file'] = "nonexistingfile.mcs2.tsv"
+            smaract.MCS2(**kwargs)
+
+    def test_rotational_axis(self):
+        """A "rad" axis is converted to/from nanodegrees in the controller"""
+        axes = {"x": {"range": [-3e-3, 3e-3], "unit": "m", "channel": 0},
+                "rz": {"range": [-math.pi, math.pi], "unit": "rad", "channel": 1, "speed": 0.5, "accel": 2}}
+        dev = smaract.MCS2("rot", "stage", "fake", speed=1e-3, accel=1e-3, axes=axes)
+        try:
+            self.assertIsNone(dev.speed.unit)  # mixed units
+            # Per-axis speed overrides the global speed, which is used by default
+            self.assertAlmostEqual(dev.speed.value["x"], 1e-3)
+            self.assertAlmostEqual(dev.speed.value["rz"], 0.5)
+            dev.reference({"x", "rz"}).result()
+            dev.moveAbs({"x": 1e-3, "rz": math.radians(30)}).result()
+            # The controller internally uses pm for linear axes and ndeg for rotational axes
+            self.assertEqual(dev.GetProperty_i64(smaract.SA_CTLDLL.SA_CTL_PKEY_POSITION, 0), 1_000_000_000)
+            self.assertEqual(dev.GetProperty_i64(smaract.SA_CTLDLL.SA_CTL_PKEY_POSITION, 1), 30_000_000_000)
+            testing.assert_pos_almost_equal(dev.position.value, {"x": 1e-3, "rz": math.radians(30)}, **COMP_ARGS)
+        finally:
+            dev.terminate()
 
     def test_parse_tsv_config(self):
         # create a temporary .mcs2.tsv file
@@ -696,8 +722,9 @@ class TestMCS2(unittest.TestCase):
         testfile.writelines(f"{param_dict[2]['num']}\t{hex(param_dict[2]['code'])}\t{param_dict[2]['value']}\t"
                             f"{param_dict[2]['type']} # Referencing Options (Inverted Start Direction)\n")
 
-        CONFIG_3DOF['param_file'] = file_name
-        dev = smaract.MCS2(**CONFIG_3DOF)
+        kwargs = CONFIG_3DOF.copy()
+        kwargs['param_file'] = file_name
+        dev = smaract.MCS2(**kwargs)
 
         # open the target file again, this time for reading only
         testfile = open(file_name, 'r')
