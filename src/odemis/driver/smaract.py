@@ -52,6 +52,10 @@ except ImportError as err:
 REFPROC_STD = "standard"
 REFPROC_MULTI_PHASE = "multi-phase"
 
+# Conversion factors from the user unit to the MCS2 controller internal unit
+MCS2_LINEAR_FACTOR = 1e12  # m -> pm
+MCS2_ROTARY_FACTOR = math.degrees(1) * 1e9  # rad -> ndeg
+
 
 def add_coord(pos1, pos2):
     """
@@ -2954,9 +2958,19 @@ class MCS2(model.Actuator):
         axes: dict str (axis name) -> dict (axis parameters)
             axis parameters: {
                 range: [float, float], default is -1 -> 1
-                unit: (str) default will be set to 'm'
+                unit: (str) default will be set to 'm'. If "rad", the axis is
+                  considered rotational, and the controller unit is nanodegrees
+                  (instead of picometres for linear axes).
                 channel: (int) the corresponding axis number on the controller
+                speed: (float) optional, move speed of the axis, in m/s or rad/s.
+                  Default is the global speed parameter.
+                accel: (float) optional, move acceleration of the axis, in m/s² or rad/s².
+                  Default is the global accel parameter.
             }
+        speed (float): move speed of every axis which doesn't have a "speed" defined,
+            in m/s for linear axes, and rad/s for rotational axes.
+        accel (float): move acceleration of every axis which doesn't have an "accel"
+            defined, in m/s² for linear axes, and rad/s² for rotational axes.
         pos_deactive_after_ref (bool): if True, will move to the deactive position
             defined in metadata after referencing
         param_file (str): Optional path to a parameter configuration file (.mcs2.tsv) for the controller.
@@ -2983,6 +2997,10 @@ class MCS2(model.Actuator):
 
         # Not to be mistaken with axes which is a simple public view
         self._axis_map = {}  # axis name -> axis number used by controller
+        # channel -> conversion factor from user unit (m or rad) to controller unit (pm or ndeg)
+        self._unit_factor: Dict[int, float] = {}
+        axes_speed: Dict[int, float] = {}  # channel -> initial speed (m/s or rad/s)
+        axes_accel: Dict[int, float] = {}  # channel -> initial acceleration (m/s² or rad/s²)
         axes_def = {}  # axis name -> Axis object
         self._locator = locator
 
@@ -3007,6 +3025,15 @@ class MCS2(model.Actuator):
             ad = model.Axis(canAbs=True, unit=axis_unit, range=axis_range)
             axes_def[axis_name] = ad
             self._axis_map[axis_name] = axis_channel
+            axes_speed[axis_channel] = axis_par.get("speed", speed)
+            axes_accel[axis_channel] = axis_par.get("accel", accel)
+            if axis_unit == "rad":  # rotational axis => controller unit is ndeg
+                self._unit_factor[axis_channel] = MCS2_ROTARY_FACTOR
+            else:  # linear axis => controller unit is pm
+                if axis_unit != "m":
+                    logging.warning("Axis %s has unit %s, will consider it as a linear axis in m",
+                                    axis_name, axis_unit)
+                self._unit_factor[axis_channel] = MCS2_LINEAR_FACTOR
 
         # Connect to the device
         logging.debug("Connecting to locator %s", locator)
@@ -3058,8 +3085,8 @@ class MCS2(model.Actuator):
 
         # set specific axis properties
         for name, channel in self._axis_map.items():
-            self._set_speed(channel, speed)
-            self._set_accel(channel, accel)
+            self._set_speed(channel, axes_speed[channel])
+            self._set_accel(channel, axes_accel[channel])
             self._set_hold_time(channel, hold_time)
 
             # Log referencing mode, and warn if it's not normal (autozero)
@@ -3069,7 +3096,9 @@ class MCS2(model.Actuator):
                 log_lvl = logging.WARNING
             logging.log(log_lvl, "Current referencing mode = {}.".format(ref_mode))
 
-        self.position = model.VigilantAttribute({}, readonly=True)
+        axis_units = {a.unit for a in axes_def.values()}
+        global_axis_unit = axis_units.pop() if len(axis_units) == 1 else None  # None if mixed units
+        self.position = model.VigilantAttribute({}, unit=global_axis_unit, readonly=True)
 
         try:
             self._updatePosition()
@@ -3111,7 +3140,8 @@ class MCS2(model.Actuator):
         self._update_position_timer = RepeatingTimer(1.0, self._updatePosition)
         self._update_position_timer.start()
 
-        self.speed = VigilantAttribute({}, unit="m/s", readonly=True)
+        speed_unit = f"{global_axis_unit}/s" if global_axis_unit is not None else None
+        self.speed = VigilantAttribute({}, unit=speed_unit, readonly=True)
         self._updateSpeed()
 
         self._accel = {}
@@ -3334,10 +3364,10 @@ class MCS2(model.Actuator):
 
         Raises: SA_CTLError if a problem occurs
         """
-        # convert pos from m to picometres (the unit used by teh controller)
-        pos_pm = int(pos * 1e12)
+        # convert pos from m (or rad) to pm (or ndeg), the unit used by the controller
+        pos_hw = self._to_hw_unit(channel, pos)
         self.SetProperty_i32(SA_CTLDLL.SA_CTL_PKEY_MOVE_MODE, channel, moveMode)
-        self.core.SA_CTL_Move(self._id, c_int8(channel), c_int64(pos_pm), SA_CTL_TransmitHandle_t(0))
+        self.core.SA_CTL_Move(self._id, c_int8(channel), c_int64(pos_hw), SA_CTL_TransmitHandle_t(0))
 
     def Stop(self, channel):
         """
@@ -3390,50 +3420,74 @@ class MCS2(model.Actuator):
         """
         return bool(self._get_channel_state(channel) & SA_CTLDLL.SA_CTL_CH_STATE_BIT_ACTIVELY_MOVING)
 
-    def _get_position(self, channel):
+    def _to_hw_unit(self, channel: int, value: float) -> int:
+        """
+        Convert a value from the user unit to the controller unit.
+        :param channel: the channel of the axis
+        :param value: value in m (linear axis) or rad (rotational axis), or derived
+          unit (eg, m/s or rad/s)
+        :returns: value in pm (linear axis) or ndeg (rotational axis), or derived unit
+        """
+        return int(round(value * self._unit_factor[channel]))
+
+    def _from_hw_unit(self, channel: int, value: int) -> float:
+        """
+        Convert a value from the controller unit to the user unit.
+        :param channel: the channel of the axis
+        :param value: value in pm (linear axis) or ndeg (rotational axis), or derived unit
+        :returns: value in m (linear axis) or rad (rotational axis), or derived unit
+        """
+        return value / self._unit_factor[channel]
+
+    def _get_position(self, channel: int) -> float:
         """
         Get the position on a specified channel
-        returns: the position in m (convert from device unit of pm)
+        :param channel: the channel of the axis
+        :returns: the position in m or rad (converted from device unit of pm or ndeg)
         """
-        return self.GetProperty_i64(SA_CTLDLL.SA_CTL_PKEY_POSITION, channel) / 1e12
+        return self._from_hw_unit(channel, self.GetProperty_i64(SA_CTLDLL.SA_CTL_PKEY_POSITION, channel))
 
-    def _set_speed(self, channel, value):
+    def _set_speed(self, channel: int, value: float) -> None:
         """
         Set the speed of the SA_CTL motion
-        value: (float) indicating speed for all axes in m/s
+        :param channel: the channel of the axis
+        :param value: speed in m/s (linear axis) or rad/s (rotational axis)
         """
-        logging.debug("Setting speed to %f", value)
-        # convert value to pm/s for the controller
-        speed = int(value * 1e12)
+        logging.debug("Setting speed of channel %d to %f", channel, value)
+        # convert value to pm/s (or ndeg/s) for the controller
+        speed = self._to_hw_unit(channel, value)
         self.SetProperty_i64(SA_CTLDLL.SA_CTL_PKEY_MOVE_VELOCITY, channel, speed)
 
-    def _get_speed(self, channel):
+    def _get_speed(self, channel: int) -> float:
         """
-        Returns (float) the linear speed of the SA_CTL motion in m/s
+        Get the speed of the SA_CTL motion
+        :param channel: the channel of the axis
+        :returns: speed in m/s (linear axis) or rad/s (rotational axis)
         """
-        # value is given in pm/s
+        # value is given in pm/s (or ndeg/s)
         speed = self.GetProperty_i64(SA_CTLDLL.SA_CTL_PKEY_MOVE_VELOCITY, channel)
-        # convert to m/s
-        return float(speed) * 1e-12
+        return self._from_hw_unit(channel, speed)
 
-    def _set_accel(self, channel, value):
+    def _set_accel(self, channel: int, value: float) -> None:
         """
-        Set the speed of the SA_CTL motion
-        value: (float) indicating speed for all axes
+        Set the acceleration of the SA_CTL motion
+        :param channel: the channel of the axis
+        :param value: acceleration in m/s² (linear axis) or rad/s² (rotational axis)
         """
-        logging.debug("Setting accel to %f", value)
-        # convert value to pm/s2 for the controller
-        accel = int(value * 1e12)
+        logging.debug("Setting accel of channel %d to %f", channel, value)
+        # convert value to pm/s² (or ndeg/s²) for the controller
+        accel = self._to_hw_unit(channel, value)
         self.SetProperty_i64(SA_CTLDLL.SA_CTL_PKEY_MOVE_ACCELERATION, channel, accel)
 
-    def _get_accel(self, channel):
+    def _get_accel(self, channel: int) -> float:
         """
-        Returns (float) the accel of the SA_CTL motion
+        Get the acceleration of the SA_CTL motion
+        :param channel: the channel of the axis
+        :returns: acceleration in m/s² (linear axis) or rad/s² (rotational axis)
         """
-        # value is given in pm/s2
+        # value is given in pm/s² (or ndeg/s²)
         accel = self.GetProperty_i64(SA_CTLDLL.SA_CTL_PKEY_MOVE_ACCELERATION, channel)
-        # convert to m/s
-        return float(accel) * 1e-12
+        return self._from_hw_unit(channel, accel)
 
     def _set_hold_time(self, channel, hold_time):
         """
