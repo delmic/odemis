@@ -46,7 +46,7 @@ from odemis.acq.stitching import (
     estimateTiledAcquisitionMemory,
     estimateTiledAcquisitionTime,
 )
-from odemis.acq.stitching._tiledacq import TiledAcquisitionTask
+from odemis.acq.stitching._tiledacq_components import guess_smallest_fov
 from odemis.acq.stream import (
     ARStream,
     EMStream,
@@ -386,7 +386,7 @@ class TileAcqPlugin(Plugin):
         """
         ss = self._get_live_streams()
 
-        return TiledAcquisitionTask.guessSmallestFov(ss)
+        return guess_smallest_fov(ss)
 
     def show_dlg(self):
         # TODO: if there is a chamber, only allow if there is vacuum
