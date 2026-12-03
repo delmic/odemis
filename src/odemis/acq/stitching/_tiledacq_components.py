@@ -7,7 +7,7 @@ The task owns the acquisition loop and the future. Everything else is delegated 
  * TileHook subclasses: per-tile behaviours run before/after each acquisition
    (focus map, FoV check, autofocus)
  * TileAcquirerBase: acquisition of the data of one tile
- * TileSaver: debug saving of the tiles
+ * TileSaver subclasses: debug saving of the tiles (to files, or discarded)
  * ProgressEstimator: time and memory estimates, and timing statistics
  * Stitcher: registration, weaving and stitching of tiles
 
@@ -65,19 +65,12 @@ from odemis.acq.stream import (
     util,
 )
 from odemis.model import DataArray
-from odemis.util import dataio as udataio
-from odemis.util import img, linalg
-from odemis.util.focus import MeasureOpticalFocus
+from odemis.util import img, img_md, linalg
 from odemis.util.img import assembleZCube
 from odemis.util.raster import get_polygon_grid_cells, point_in_polygon
 
-# TODO: Find a value that works fine with common cases
-# Ratio of the allowed difference of tile focus from good focus
-FOCUS_FIDELITY = 0.3
 # Limit focus range, half the margin will be used on each side of initial focus
 FOCUS_RANGE_MARGIN = 100e-6  # m
-# Indicate the number of tiles to skip during focus adjustment
-SKIP_TILES = 3
 # Starting index for the tile acquisition
 # Start with a non-existing tile index so that the first tile is always moved to and acquired
 START_INDEX = (-1, -1)
@@ -89,17 +82,15 @@ STITCH_SPEED = 1e8  # px/s
 class FocusingMethod(Enum):
     NONE = 0  # Never auto-focus
     ALWAYS = 1  # Before every tile
-    # If the previous tile focus level is too far from the original level
-    ON_LOW_FOCUS_LEVEL = 2
     # Acquisition is done at several zlevels, and they are merged to obtain a focused image
-    MAX_INTENSITY_PROJECTION = 3
+    MAX_INTENSITY_PROJECTION = 2
 
 
 def get_da_fov(da: model.DataArray) -> Tuple[float, float]:
     """
     :returns: width, height in m, of the actual FoV of the data
     """
-    im_bbox = img.getBoundingBox(da)
+    im_bbox = img_md.get_bounding_box(da)
     logging.debug("Bounding box of stream data: %s", im_bbox)
     return im_bbox[2] - im_bbox[0], im_bbox[3] - im_bbox[1]
 
@@ -166,9 +157,10 @@ class Tile:
         self.zlevels = zlevels  # Z-levels to use for this tile. None means the acquirer's default ones
 
 
-class TileHook:
+class TileHook(ABC):
     """
-    Behaviour run around the acquisition of every tile. Hooks are run in order.
+    Abstract base class for the behaviour run around the acquisition of every tile.
+    Hooks are run in order. Subclasses override before() and/or after().
     """
 
     def before(self, tile: Tile, ctx: TaskContext) -> None:
@@ -591,15 +583,13 @@ class FovUpdateHook(TileHook):
 
 
 class AutoFocusHook(TileHook):
-    """Runs the autofocus after a tile, if needed, and then re-acquires the tile."""
+    """Runs the autofocus after a tile, and then re-acquires the tile."""
 
-    def __init__(self, focusing_method: FocusingMethod, streams: List[Stream], focus_stream: Stream, acquirer: "TileAcquirer"):
+    def __init__(self, focus_stream: Stream, acquirer: "TileAcquirer"):
         """
-        :param focusing_method: ALWAYS or ON_LOW_FOCUS_LEVEL
         :param focus_stream: the stream (with a focuser) to autofocus on
+        :param acquirer: the tile acquirer, used to re-acquire the tile after autofocus
         """
-        self._method = focusing_method
-        self._streams = streams
         self._focus_stream = focus_stream
         self._acquirer = acquirer
 
@@ -612,40 +602,9 @@ class AutoFocusHook(TileHook):
         self._focus_rng = (max(focus_rng[0], focuser_range[0]), min((focus_rng[1], focuser_range[1])))
         logging.debug("Calculated focus range ={}".format(self._focus_rng))
 
-        # For "ON_LOW_FOCUS_LEVEL" method: a focus level which is corresponding to a in-focus image.
-        self._good_focus_level = None  # float
-
     def after(self, tile: Tile, das: List[DataArray], ctx: TaskContext) -> List[DataArray]:
         i = tile.number
         ix, iy = tile.index
-        if self._method == FocusingMethod.ON_LOW_FOCUS_LEVEL:
-            if i % SKIP_TILES != 0:
-                logging.debug("Skipping focus adjustment..")
-                return das
-
-            try:
-                current_focus_level = MeasureOpticalFocus(das[self._streams.index(self._focus_stream)])
-            except IndexError:
-                logging.warning("Failed to get image to measure focus on.")
-                return das
-
-            if i == 0:
-                # Use initial optical focus level to be compared to next tiles
-                # TODO: instead of using the first image, use the best 10% images (excluding outliers)
-                self._good_focus_level = current_focus_level
-                return das
-
-            logging.debug("Current focus level: %s (good = %s)", current_focus_level, self._good_focus_level)
-
-            # Run autofocus if current focus got worse than permitted deviation,
-            # or it was very bad (0) originally.
-            if (self._good_focus_level != 0 and
-                    (self._good_focus_level - current_focus_level) / self._good_focus_level < FOCUS_FIDELITY
-            ):
-                return das
-        elif self._method != FocusingMethod.ALWAYS:
-            raise ValueError(f"Unexpected focusing method {self._method}")
-
         try:
             subf = AutoFocus(self._focus_stream.detector,
                              self._focus_stream.emitter,
@@ -655,11 +614,6 @@ class AutoFocusHook(TileHook):
                              method=MTD_EXHAUSTIVE)
             ctx.set_subf(subf)
             _, focus_pos, _ = subf.result()  # blocks until autofocus is finished
-
-            # Corner case where it started very badly: update the "good focus"
-            # as it's likely going to be better.
-            if self._good_focus_level == 0:
-                self._good_focus_level = focus_pos
 
             ctx.check_cancelled()
         except CancelledError:
@@ -674,29 +628,43 @@ class AutoFocusHook(TileHook):
         return das
 
 
-class TileSaver:
-    """Saves the tiles to disk in a background thread. Does nothing if there is no log path."""
+class TileSaver(ABC):
+    """
+    Abstract base class for saving the tiles.
+    """
 
-    def __init__(self, log_path: Optional[str] = None):
+    @abstractmethod
+    def save(self, ix: int, iy: int, das: List[DataArray], stream_cube_id: Optional[int] = None) -> None:
+        """
+        Save the data of a tile.
+        :param ix: the column index of the tile
+        :param iy: the row index of the tile
+        :param das: the data of the tile
+        :param stream_cube_id: the index of the stream, if the data is a stream cube
+        """
+
+    @abstractmethod
+    def close(self) -> None:
+        """Wait for all the pending saves to complete and release any resources."""
+
+
+class FileTileSaver(TileSaver):
+    """Saves the tiles to disk in a background thread."""
+
+    def __init__(self, log_path: str):
         """
         :param log_path: directory and filename pattern to save the tiles
         :raises ValueError: if the log path has no filename
         """
-        self.enabled = bool(log_path)
-        self._executor = None
-        if self.enabled:
-            filename = os.path.basename(log_path)
-            if not filename:
-                raise ValueError("Filename is not found on log path.")
-            self._exporter = dataio.find_fittest_converter(filename)
-            self._fn_bs, self._fn_ext = udataio.splitext(filename)
-            self._log_dir = os.path.dirname(log_path)
-            self._executor = ThreadPoolExecutor(max_workers=5)
+        filename = os.path.basename(log_path)
+        if not filename:
+            raise ValueError("Filename is not found on log path.")
+        self._exporter = dataio.find_fittest_converter(filename)
+        self._fn_bs, self._fn_ext = dataio.splitext(filename)
+        self._log_dir = os.path.dirname(log_path)
+        self._executor = ThreadPoolExecutor(max_workers=5)
 
     def save(self, ix: int, iy: int, das: List[DataArray], stream_cube_id: Optional[int] = None) -> None:
-        if not self.enabled:
-            return
-
         def save_tile(ix, iy, das, stream_cube_id):
             if stream_cube_id is not None:
                 # Indicate it's a stream cube in the file name
@@ -709,10 +677,19 @@ class TileSaver:
         self._executor.submit(save_tile, ix, iy, das, stream_cube_id)
 
     def close(self) -> None:
-        """Wait for all the pending saves"""
-        if self._executor is not None:
-            self._executor.shutdown()
-            self._executor = None
+        """Release the resources."""
+        self._executor.shutdown()
+        self._executor = None
+
+
+class DiscardTileSaver(TileSaver):
+    """Drop the tiles and do not save them."""
+
+    def save(self, ix: int, iy: int, das: List[DataArray], stream_cube_id: Optional[int] = None) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
 
 
 class TileAcquirerBase(ABC):
@@ -731,6 +708,11 @@ class TileAcquirerBase(ABC):
 
     @abstractmethod
     def get_tile_das(self, tile: Tile) -> List[DataArray]:
+        """
+        Acquire the data arrays for each stream of the given tile.
+        :param tile: The tile to acquire.
+        :returns: list of acquired DataArray for each stream of the tile
+        """
         pass
 
     def _acquire_stream_tile(self, tile: Tile, stream: Stream) -> DataArray:
@@ -779,6 +761,29 @@ class TileAcquirerBase(ABC):
         actuator.moveAbsSync({"z": z})
 
 
+def check_focusing_settings(zlevels: numpy.ndarray, focusing_method: FocusingMethod) -> None:
+    """
+    Check that the focusing method and the z-levels can be used together for a tiled acquisition.
+    :param zlevels: default z-levels, if the tile doesn't specify its own
+    :param focusing_method: the focusing method to use
+    :raises ValueError: if the focusing method is not a FocusingMethod, or MAX_INTENSITY_PROJECTION
+      is used without zlevels
+    :raises NotImplementedError: if multiple zlevels are used without MAX_INTENSITY_PROJECTION
+    """
+    if not isinstance(focusing_method, FocusingMethod):
+        raise ValueError(f"focusing_method should be of type FocusingMethod, but got {focusing_method}")
+
+    if focusing_method == FocusingMethod.MAX_INTENSITY_PROJECTION and len(zlevels) == 0:
+        raise ValueError("MAX_INTENSITY_PROJECTION requires zlevels, but none passed")
+        # Note: we even allow if only one zlevels. It would not do MIP, but
+        # that allows for flexibility where the user explicitly wants to disable
+        # MIP by setting only one zlevel. Same if there is no focuser.
+
+    if len(zlevels) > 1 and focusing_method != FocusingMethod.MAX_INTENSITY_PROJECTION:
+        raise NotImplementedError(
+            "Multiple zlevels currently only works with focusing method MAX_INTENSITY_PROJECTION")
+
+
 class TileAcquirer(TileAcquirerBase):
 
     def __init__(self, ctx: TaskContext, streams: List[Stream], settings_obs: dict, zlevels: numpy.ndarray,
@@ -789,21 +794,10 @@ class TileAcquirer(TileAcquirerBase):
           is used without zlevels
         :raises NotImplementedError: if multiple zlevels are used without MAX_INTENSITY_PROJECTION
         """
-        if not isinstance(focusing_method, FocusingMethod):
-            raise ValueError(f"focusing_method should be of type FocusingMethod, but got {focusing_method}")
-
-        if focusing_method == FocusingMethod.MAX_INTENSITY_PROJECTION and len(zlevels) == 0:
-            raise ValueError("MAX_INTENSITY_PROJECTION requires zlevels, but none passed")
-            # Note: we even allow if only one zlevels. It would not do MIP, but
-            # that allows for flexibility where the user explicitly wants to disable
-            # MIP by setting only one zlevel. Same if there is no focuser.
+        check_focusing_settings(zlevels, focusing_method)
 
         if len(zlevels) > 0 and not any(s.focuser is not None for s in streams):
             logging.warning("No focuser found in any of the streams, only one acquisition will be performed.")
-
-        if len(zlevels) > 1 and focusing_method != FocusingMethod.MAX_INTENSITY_PROJECTION:
-            raise NotImplementedError(
-                "Multiple zlevels currently only works with focusing method MAX_INTENSITY_PROJECTION")
 
         super().__init__(ctx, settings_obs)
 
@@ -817,7 +811,7 @@ class TileAcquirer(TileAcquirerBase):
         """
         Acquire the data arrays for each stream of the given tile.
         :param tile: The tile to acquire.
-        :returns: List[DataArray] list of acquired DataArray for each stream of the tile
+        :returns: list of acquired DataArray for each stream of the tile
         """
         zlevels = self.zlevels if tile.zlevels is None else numpy.asarray(tile.zlevels)
         if len(zlevels) == 0:
@@ -1109,8 +1103,7 @@ def build_hooks(stage: model.Actuator, streams: List[Stream], zlevels: List[floa
             hooks.append(FocusMapHook(FocusMap(focus_points), stage, focus_stream.focuser,
                                       zlevels, focus_range))
     hooks.append(FovUpdateHook(plan))
-    if focus_stream is not None and focusing_method in (FocusingMethod.ALWAYS,
-                                                        FocusingMethod.ON_LOW_FOCUS_LEVEL):
-        hooks.append(AutoFocusHook(focusing_method, streams, focus_stream, acquirer))
+    if focus_stream is not None and focusing_method == FocusingMethod.ALWAYS:
+        hooks.append(AutoFocusHook(focus_stream, acquirer))
 
     return hooks

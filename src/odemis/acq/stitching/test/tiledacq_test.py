@@ -49,6 +49,8 @@ from odemis.acq.stitching._tiledacq import (
     START_INDEX,
     clip_tiling_bbox_to_range,
     create_tiled_acquisition_task,
+    estimateTiledAcquisitionMemory,
+    estimateTiledAcquisitionTime,
     get_fov,
     get_fov_based_bbox,
     get_stream_based_bbox,
@@ -58,6 +60,8 @@ from odemis.acq.stitching._tiledacq import (
 from odemis.acq.stitching._tiledacq_components import (
     STITCH_SPEED,
     FocusMap,
+    DiscardTileSaver,
+    FileTileSaver,
     FocusMapHook,
     GridPlan,
     ProgressEstimator,
@@ -65,7 +69,6 @@ from odemis.acq.stitching._tiledacq_components import (
     TaskContext,
     Tile,
     TileAcquirerBase,
-    TileSaver,
 )
 from odemis.acq.stream import FluoStream
 from odemis.util import img_md, testing
@@ -328,7 +331,7 @@ class CRYOSECOMTestCase(unittest.TestCase):
         self.stage.moveAbs({'x': 0, 'y': 0}).result()
         future = acquireTiledArea(self.fm_streams, self.stage, area, overlap=overlap,
                                   settings_obs=settings_obs, weaver=WEAVER_COLLAGE_REVERSE,
-                                  focusing_method=FocusingMethod.ON_LOW_FOCUS_LEVEL)
+                                  focusing_method=FocusingMethod.NONE)
         data = future.result()
         self.assertTrue(future.done())
         self.assertEqual(len(data), 2)
@@ -381,7 +384,7 @@ class CRYOSECOMTestCase(unittest.TestCase):
             tiled_acq_task = create_tiled_acquisition_task(self.fm_streams, self.stage,
                                                   area, overlap=overlap, future=model.InstantaneousFuture(),
                                                   zlevels=zlevels, focus_points=focus_points,
-                                                  focusing_method=FocusingMethod.ON_LOW_FOCUS_LEVEL)
+                                                  focusing_method=FocusingMethod.NONE)
 
         # Test 3 when z level, focus_points are provided and the focusing method is max intensity projection,
         # no exception should be raised
@@ -966,6 +969,15 @@ class TiledAcquisitionTaskTestCase(unittest.TestCase):
         self.assertGreater(estimated, 0,
                            "estimateTime(0) must be > 0 when stitching remains (stitch_time must be included)")
 
+    def test_estimate_rejects_invalid_focusing_settings(self):
+        """The estimates must reject the same focusing settings as acquireTiledArea."""
+        stage = mock.Mock(spec=model.Actuator)
+        region = (0.0, 0.0, 14.0e-3, 13.0e-3)
+        for estimate in (estimateTiledAcquisitionTime, estimateTiledAcquisitionMemory):
+            with self.assertRaises(ValueError):
+                estimate(self.streams, stage, region, focusing_method=FocusingMethod.MAX_INTENSITY_PROJECTION)
+            with self.assertRaises(NotImplementedError):
+                estimate(self.streams, stage, region, zlevels=[-1e-6, 0, 1e-6])
 
 class TaskContextTestCase(unittest.TestCase):
 
@@ -1087,22 +1099,21 @@ class TileSaverTestCase(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
-    def test_disabled(self):
-        """Without a log path, the saver is disabled and save() does nothing."""
-        saver = TileSaver(None)
-        self.assertFalse(saver.enabled)
+    def test_discard_tile_saver(self):
+        """The DiscardTileSaver does nothing."""
+        saver = DiscardTileSaver()
         saver.save(0, 0, [self.da])  # does nothing
         saver.close()
+        self.assertEqual(os.listdir(self.tmpdir), [])
 
     def test_no_filename(self):
         """A log path without a filename raises a ValueError."""
         with self.assertRaises(ValueError):
-            TileSaver(self.tmpdir + "/")
+            FileTileSaver(self.tmpdir + "/")
 
     def test_save(self):
         """Tiles are written to disk with the expected names, including stream cubes."""
-        saver = TileSaver(os.path.join(self.tmpdir, "tile.tiff"))
-        self.assertTrue(saver.enabled)
+        saver = FileTileSaver(os.path.join(self.tmpdir, "tile.tiff"))
         saver.save(1, 2, [self.da])
         saver.save(3, 4, [self.da], stream_cube_id=5)
         saver.close()  # waits for the saves
@@ -1147,8 +1158,12 @@ class TileAcquirerBaseTestCase(unittest.TestCase):
 
     def test_acquire_stream_tile_cancelled(self):
         """_acquire_stream_tile raises CancelledError if the task was cancelled during acquisition."""
-        self.future._task_state = CANCELLED
-        with self._patch_acquire([model.DataArray(numpy.zeros((4, 4)))]):
+        def cancel_during_acquisition():
+            self.future._task_state = CANCELLED
+            return [model.DataArray(numpy.zeros((4, 4)))], None
+
+        with self._patch_acquire([]) as acquire:
+            acquire.return_value.result.side_effect = cancel_during_acquisition
             with self.assertRaises(CancelledError):
                 self.acquirer._acquire_stream_tile(self.tile, self.stream)
 
@@ -1247,14 +1262,17 @@ class ProgressEstimatorTestCase(unittest.TestCase):
     def test_estimate_memory_stitching(self):
         """With stitching, memory scales with pixels and tiles, and is flagged when too large."""
         est = self._make(stitching=True)
-        sufficient, mem = est.estimate_memory()
-        self.assertTrue(sufficient)
-        self.assertEqual(mem, 100 * 200 * 10 * ProgressEstimator.MEMPP)
+        # Fixed RAM total, so that the result doesn't depend on the test computer
+        with mock.patch("odemis.acq.stitching._tiledacq_components.psutil") as m_psutil:
+            m_psutil.virtual_memory.return_value.total = 8 * 1024 ** 3
+            sufficient, mem = est.estimate_memory()
+            self.assertTrue(sufficient)
+            self.assertEqual(mem, 100 * 200 * 10 * ProgressEstimator.MEMPP)
 
-        # Way more than any computer has
-        self.plan.number_of_tiles = 10 ** 12
-        sufficient, mem = est.estimate_memory()
-        self.assertFalse(sufficient)
+            # Way more than the 8 GiB available
+            self.plan.number_of_tiles = 10 ** 12
+            sufficient, mem = est.estimate_memory()
+            self.assertFalse(sufficient)
 
     def test_estimate_time_with_average(self):
         """Once the average tile time is known, the estimate is that time times the remaining tiles."""

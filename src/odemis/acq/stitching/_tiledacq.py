@@ -37,6 +37,8 @@ from odemis.acq.stitching._constants import (
 )
 from odemis.acq.stitching._tiledacq_components import (  # noqa: F401 (some are re-exported)
     START_INDEX,
+    DiscardTileSaver,
+    FileTileSaver,
     FocusingMethod,
     GridPlan,
     ProgressEstimator,
@@ -47,6 +49,7 @@ from odemis.acq.stitching._tiledacq_components import (  # noqa: F401 (some are 
     TileHook,
     TileSaver,
     build_hooks,
+    check_focusing_settings,
     get_da_fov,
     get_fov,
     guess_smallest_fov,
@@ -145,14 +148,14 @@ class TiledAcquisitionTask:
         self._ctx.future.set_progress(
             remaining_time=self._estimator.estimate_time(self._plan.number_of_tiles - tile_number))
 
-    def _sort_das(self, das: List[model.DataArray], ss: List[Stream]) -> List[model.DataArray]:
+    def _sort_das(self, das: List[model.DataArray], ss: List[Stream]) -> Tuple[model.DataArray, ...]:
         """
         Sorts das based on priority for stitching, i.e. largest SEM da first, then
         other SEM das, and finally das from other streams.
         :param das: list of DataArrays
         :param ss: streams from which the das were extracted
 
-        :returns: list of DataArrays, reordered input
+        :returns: tuple of DataArrays, reordered input
         """
         # Add the ACQ_TYPE metadata (in case it's not there)
         # In practice, we check the stream the DA came from, and based on the stream
@@ -348,7 +351,7 @@ def create_tiled_acquisition_task(streams, stage, region, overlap=0.2, settings_
     plan = GridPlan(region, overlap, sfov, stage, centered_acq)
 
     stitcher = Stitcher(registrar, weaver)
-    saver = TileSaver(log_path)
+    saver = FileTileSaver(log_path) if log_path else DiscardTileSaver()
     acquirer = TileAcquirer(ctx, streams, settings_obs, zlevels, focusing_method, saver)
     hooks = build_hooks(stage, streams, zlevels, plan, acquirer, focusing_method, focus_points, focus_range)
     estimator = ProgressEstimator(streams, plan, stitcher, zlevels)
@@ -356,33 +359,41 @@ def create_tiled_acquisition_task(streams, stage, region, overlap=0.2, settings_
 
 
 def estimateTiledAcquisitionTime(streams, stage, region, overlap=0.2, settings_obs=None, log_path=None,
-                                 zlevels=None, registrar=REGISTER_GLOBAL_SHIFT, weaver=WEAVER_MEAN,
+                                 future=None, zlevels=None, registrar=REGISTER_GLOBAL_SHIFT, weaver=WEAVER_MEAN,
                                  focusing_method=FocusingMethod.NONE, focus_points=None, focus_range=None,
-                                 centered_acq=True, future=None) -> float:
+                                 centered_acq=True) -> float:
     """
     Estimate the time required to complete a tiled acquisition task
     Parameters are the same as for create_tiled_acquisition_task
+    :raises ValueError: if the focusing method is not a FocusingMethod, or MAX_INTENSITY_PROJECTION
+      is used without zlevels
+    :raises NotImplementedError: if multiple zlevels are used without MAX_INTENSITY_PROJECTION
     """
+    zlevels = numpy.asarray(zlevels) if zlevels is not None else numpy.empty(0)
+    check_focusing_settings(zlevels, focusing_method)
     sfov = guess_smallest_fov(streams)
     plan = GridPlan(region, overlap, sfov, stage, centered_acq)
     stitcher = Stitcher(registrar, weaver)
-    zlevels = numpy.asarray(zlevels) if zlevels is not None else numpy.empty(0)
     estimator = ProgressEstimator(streams, plan, stitcher, zlevels)
     return estimator.estimate_time()
 
 
 def estimateTiledAcquisitionMemory(streams, stage, region, overlap=0.2, settings_obs=None, log_path=None,
-                                   zlevels=None, registrar=REGISTER_GLOBAL_SHIFT, weaver=WEAVER_MEAN,
+                                   future=None, zlevels=None, registrar=REGISTER_GLOBAL_SHIFT, weaver=WEAVER_MEAN,
                                    focusing_method=FocusingMethod.NONE, focus_points=None, focus_range=None,
-                                   centered_acq=True, future=None) -> Tuple[bool, float]:
+                                   centered_acq=True) -> Tuple[bool, float]:
     """
     Estimate the amount of memory required to complete a tiled acquisition task.
     Parameters are the same as for create_tiled_acquisition_task.
+    :raises ValueError: if the focusing method is not a FocusingMethod, or MAX_INTENSITY_PROJECTION
+      is used without zlevels
+    :raises NotImplementedError: if multiple zlevels are used without MAX_INTENSITY_PROJECTION
     """
+    zlevels = numpy.asarray(zlevels) if zlevels is not None else numpy.empty(0)
+    check_focusing_settings(zlevels, focusing_method)
     sfov = guess_smallest_fov(streams)
     plan = GridPlan(region, overlap, sfov, stage, centered_acq)
     stitcher = Stitcher(registrar, weaver)
-    zlevels = numpy.asarray(zlevels) if zlevels is not None else numpy.empty(0)
     estimator = ProgressEstimator(streams, plan, stitcher, zlevels)
     return estimator.estimate_memory()
 
