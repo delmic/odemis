@@ -758,7 +758,7 @@ class FibsemOSMillingTaskManager:
             try:
                 if milling_started:
                     try:
-                        restore_system_state(restoration_state)
+                        restore_system_state(restoration_state, restore_focus=False)
                     except Exception:
                         if not failed:
                             raise

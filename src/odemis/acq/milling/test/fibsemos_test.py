@@ -675,20 +675,19 @@ class TestSystemState(unittest.TestCase):
         self.assertEqual(self.beam.resolution.value, (8, 6))
         self.assertEqual(self.stage.position.value, {"x": 2e-3})
 
-    def test_focus_restoration(self):
-        focus = simulated.Stage("Custom focus", "ion-focus", axes={"z"})
-        self.addCleanup(focus.terminate)
-        focus.moveAbs({"z": 5e-3}).result()
-        with mock.patch.object(model, "getComponents", return_value=[focus, self.stage]):
-            snapshot = system_state.capture_system_state()
-            focus.moveAbs({"z": 10e-3}).result()
-            system_state.restore_system_state(snapshot)
+    def test_optional_focus_restoration(self):
+        """Restore both beam focus values by default and leave them in place when disabled."""
+        for role in ("ebeam-focus", "ion-focus"):
+            focus = simulated.Stage("Custom focus", role, axes={"z"})
+            self.addCleanup(focus.terminate)
+            focus.moveAbs({"z": 5e-3}).result()
+            with mock.patch.object(model, "getComponents", return_value=[focus, self.stage]):
+                snapshot = system_state.capture_system_state()
+                focus.moveAbs({"z": 10e-3}).result()
+                system_state.restore_system_state(snapshot, restore_focus=False)
+                self.assertEqual(focus.position.value, {"z": 10e-3})
+                system_state.restore_system_state(snapshot)
             self.assertEqual(focus.position.value, {"z": 5e-3})
-            snapshot["ion-focus"]["position"][0]["z"] = None
-            focus.moveAbs({"z": 10e-3}).result()
-            system_state.restore_system_state(snapshot)
-        self.assertEqual(focus.position.value, {"z": 10e-3})
-        self.assertEqual(self.stage.position.value, {"x": 1e-3})
 
     def test_restoration_continues_after_failure(self):
         snapshot = system_state.capture_system_state()
@@ -800,7 +799,7 @@ class TestMillingAPICompatibility(unittest.TestCase):
                 self.assertEqual(self.ref_image.metadata.image_settings.reduced_area, self.rect)
                 self.assertEqual(self.feature.reference_image.shape, (6, 8))
                 self.capture.assert_called_once_with()
-                self.restore.assert_called_once_with(self.restoration_state)
+                self.restore.assert_called_once_with(self.restoration_state, restore_focus=False)
                 self.microscope.finish_milling.assert_called_with(imaging_current=None, imaging_voltage=30e3)
                 self.microscope.set.assert_called_with("shift", value=(1e-6, 2e-6), beam_type="ION")
                 self.assertFalse(self.manager._active)
@@ -821,7 +820,7 @@ class TestMillingAPICompatibility(unittest.TestCase):
         self._run_with_api(strategy, converter)
         self.assertEqual(self.feature.reference_image.metadata, original_metadata)
         self.assertEqual(self.feature.system_state, original_state)
-        self.restore.assert_called_once_with(self.restoration_state)
+        self.restore.assert_called_once_with(self.restoration_state, restore_focus=False)
 
     def test_new_converter_metadata_is_preserved(self):
         """Leave timestamp and current handling to the new converter."""
@@ -854,7 +853,7 @@ class TestMillingAPICompatibility(unittest.TestCase):
                 strategy = mock.create_autospec(self._strategy)
                 self._run_with_api(strategy)
                 strategy.assert_called_once()
-                self.restore.assert_called_once_with(self.restoration_state)
+                self.restore.assert_called_once_with(self.restoration_state, restore_focus=False)
 
     def test_thermo_current_normalization(self):
         self.microscope = mock.Mock()
@@ -891,7 +890,7 @@ class TestMillingAPICompatibility(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "Milling failed"):
             self._run_with_api(strategy, stages=2)
         strategy.assert_called_once()
-        self.restore.assert_called_once_with(self.restoration_state)
+        self.restore.assert_called_once_with(self.restoration_state, restore_focus=False)
         self.assertFalse(self.manager._active)
 
     def test_cleanup_failure_preserves_milling_error(self):
@@ -900,7 +899,7 @@ class TestMillingAPICompatibility(unittest.TestCase):
         strategy = mock.create_autospec(self._strategy, side_effect=TypeError("Milling failed"))
         with self.assertRaisesRegex(TypeError, "Milling failed"):
             self._run_with_api(strategy)
-        self.restore.assert_called_once_with(self.restoration_state)
+        self.restore.assert_called_once_with(self.restoration_state, restore_focus=False)
         self.microscope.set.assert_called_once_with("shift", value=(1e-6, 2e-6), beam_type="ION")
         self.assertFalse(self.manager._active)
 
@@ -912,7 +911,7 @@ class TestMillingAPICompatibility(unittest.TestCase):
         strategy.assert_called_once()
         self.microscope.run_milling.assert_not_called()
         self.microscope.stop_milling.assert_called_once_with()
-        self.restore.assert_called_once_with(self.restoration_state)
+        self.restore.assert_called_once_with(self.restoration_state, restore_focus=False)
         self.assertFalse(self.manager._active)
 
     def test_cancellation_during_final_stage(self):
@@ -927,7 +926,7 @@ class TestMillingAPICompatibility(unittest.TestCase):
         with self.assertRaises(futures.CancelledError):
             self._run_with_api(strategy)
         self.microscope.finish_milling.assert_called_once_with(imaging_current=None, imaging_voltage=30e3)
-        self.restore.assert_called_once_with(self.restoration_state)
+        self.restore.assert_called_once_with(self.restoration_state, restore_focus=False)
         self.assertFalse(self.manager._active)
 
     def test_restoration_failure_is_reported(self):
