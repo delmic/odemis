@@ -39,6 +39,11 @@ override_dh_python3:
 	# explicitly.
 	dh_python3 --no-shebang-rewrite
 
+override_dh_installsystemd:
+	# Only enable/start the timer: the service must not be started at package installation, as
+	# it calls apt-get, while dpkg is running.
+	dh_installsystemd --name=odemis-channel-revert odemis-channel-revert.timer
+
 override_dh_compress:
 	# make sure it doesn't compress example scripts and PDF files
 	dh_compress -X.py -X.m -X .pdf

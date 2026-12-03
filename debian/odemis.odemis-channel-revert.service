@@ -1,0 +1,12 @@
+# Switch back from the release candidate channel to the stable channel, once the stable channel has
+# caught up. Only done if the release candidate channel was selected with automatic revert
+# (ie, AUTO_REVERT=true in /etc/odemis-channel.conf). Started daily by odemis-channel-revert.timer.
+[Unit]
+Description=Switch Odemis back to the stable channel once it has caught up with the release candidate
+After=network-online.target apt-daily.service
+Wants=network-online.target
+ConditionPathExists=/etc/odemis-channel.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/odemis-select-channel --auto-revert
