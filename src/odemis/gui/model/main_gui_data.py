@@ -907,6 +907,9 @@ def parse_sparc2_samples(sample_centers: Mapping) -> Dict[str, Sparc2Sample]:
     :returns: sample type name -> sample type.
     """
     samples = {}
+    if not isinstance(sample_centers, Mapping):
+        logging.warning("Invalid sample_centers metadata: expected a mapping but got %r", sample_centers)
+        return samples
     for sample_type, entries in sample_centers.items():
         if not isinstance(entries, (list, tuple)):
             logging.warning("Skipping sample type %s, expected a list of entries but got %r",
@@ -930,8 +933,18 @@ def parse_sparc2_samples(sample_centers: Mapping) -> Dict[str, Sparc2Sample]:
             if "shape" in entry:
                 try:
                     center = entry["center"]
+                    if len(center) != 2:
+                        raise ValueError(f"center should have 2 values, but got {center!r}")
                     shape = create_sample_shape(entry, (center[0], center[1]))
-                except (KeyError, IndexError, TypeError, ValueError) as ex:
+                    # The shape constructors don't check the values, so check them here
+                    if any(not isinstance(v, (int, float)) or isinstance(v, bool)
+                           or not math.isfinite(v) for v in shape.position):
+                        raise ValueError("Sample center must contain finite numbers")
+                    dimensions = (shape.radius,) if isinstance(shape, CircleShape) else shape.get_size()
+                    if any(not isinstance(v, (int, float)) or isinstance(v, bool)
+                           or not math.isfinite(v) or v <= 0 for v in dimensions):
+                        raise ValueError("Sample dimensions must be finite positive numbers")
+                except (KeyError, IndexError, TypeError, ValueError, OverflowError) as ex:
                     logging.warning("Skipping entry %r of sample type %s, invalid dimensions: %s",
                                     entry, sample_type, ex)
                     continue

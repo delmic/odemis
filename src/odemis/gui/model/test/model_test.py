@@ -128,6 +128,10 @@ class ParseSparc2SamplesTestCase(unittest.TestCase):
         samples = parse_sparc2_samples({
             "wafer": [{"shape": "triangle", "center": [0.0, 0.0], "materials": ["Si"]},
                       {"shape": "circle", "radius": 1e-3},  # no center
+                      {"shape": "circle", "center": [0.0, 0.0], "radius": "bad"},
+                      {"shape": "circle", "center": [0.0, 0.0], "radius": -1e-3},
+                      {"shape": "rectangle", "center": [0.0, 0.0], "size": [None, 8e-3]},
+                      {"shape": "rectangle", "center": [float("nan"), 0.0], "size": [10e-3, 8e-3]},
                       {"materials": "Si"},  # not a list
                       {"materials": ["SiC"]}],
             "grid 1": {"x": 0, "y": 0},  # METEOR format, not a list
