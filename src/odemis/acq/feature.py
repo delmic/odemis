@@ -836,6 +836,8 @@ class CryoFeatureAcquisitionTask(object):
         self._settings_obs = settings_obs
         self._per_feature_callback = per_feature_callback
         self._current_feature_filename = None
+        # Base z position of each z-stack focuser moved independently of the feature focus (eg, SLM focus)
+        self._zstack_base_pos: Dict[model.Actuator, float] = {}
 
         # autofocus settings
         self.use_autofocus = use_autofocus
@@ -896,6 +898,7 @@ class CryoFeatureAcquisitionTask(object):
 
                     # Only use zstack for the optical streams (not SEM), as that's the ones
                     # the user is interested in on the METEOR.
+                    self._restore_zstack_base_pos()
                     zlevels = self._generate_zlevels(zmin, zmax, zstep)
                     logging.warning(f"The zlevels for feature {site.name.value} are {zlevels}")
 
@@ -1019,6 +1022,29 @@ class CryoFeatureAcquisitionTask(object):
                 f"Failed to move the objective for feature {site.name.value} within {t} s"
             )
 
+    def _store_zstack_base_pos(self) -> None:
+        """
+        Remember the z position of the z-stack focusers which are not moved by the per-feature focus
+        (eg, the SLM focus). The z-levels of every feature are generated relative to this position.
+        """
+        self._zstack_base_pos = {}
+        for s in self.streams:
+            f = s.zstack_focuser
+            if f is not None and f is not self.focus and f not in self._zstack_base_pos:
+                self._zstack_base_pos[f] = f.position.value["z"]
+
+    def _restore_zstack_base_pos(self) -> None:
+        """
+        Move the z-stack focusers back to the stored base position, as a z-stack leaves them at its last
+        z-level, which would otherwise shift the z-levels of the next feature.
+        :raises CancelledError: if the task is cancelled during the move
+        """
+        for f, z in self._zstack_base_pos.items():
+            if abs(f.position.value["z"] - z) < 1e-9:
+                continue
+            self._future.running_subf = f.moveAbs({"z": z})
+            self._future.running_subf.result()
+
     def _generate_zlevels(self, zmin: float, zmax: float, zstep: float) -> Dict[Stream, List[float]]:
         """Generate the zlevels for the zstack acquisition in the required format."""
         # calculate the zlevels for the zstack acquisition, relative to the z-stack focuser of each stream
@@ -1117,6 +1143,9 @@ class CryoFeatureAcquisitionTask(object):
                     )
                     self._future.running_subf = self.pm.switch_posture(Posture.FM_IMAGING)
                     self._future.running_subf.result()
+
+            if self.zparams:
+                self._store_zstack_base_pos()
 
             for feature in self.features:
                 logging.debug(f"starting acquisition task for {feature.name.value}")
