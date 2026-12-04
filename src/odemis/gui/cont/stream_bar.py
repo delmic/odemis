@@ -39,7 +39,6 @@ import odemis.gui
 import odemis.gui.conf.file
 import odemis.gui.model as guimodel
 from odemis import model
-from odemis.acq.move import Posture
 from odemis.acq.feature import CryoFeature, load_feature_streams_from_disk
 from odemis.acq.move import Posture
 from odemis.acq.stream import StaticSEMStream, StaticStream
