@@ -2214,6 +2214,8 @@ class TUCam(model.DigitalCamera):
         model.DigitalCamera.__init__(self, name, role, **kwargs)
 
         # initialized early for making terminate() happy in case of failure at init
+        # (.shape is read by terminate(), and must be compatible with the transpose)
+        self._shape = (0, 0, 2 ** 16)
         self._dll = None
         self.temp_timer: Optional[util.RepeatingTimer] = None
         self._acq_thread: Optional[threading.Thread] = None
