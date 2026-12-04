@@ -1610,6 +1610,8 @@ class Sparc2AlignTab(Tab):
         self.panel.lbl_spec_ded_aligner_mx.Show(show)
         self.panel.lbl_spec_ded_aligner_pz.Show(show)
         self.panel.lbl_spec_ded_aligner_mz.Show(show)
+        # Only the Y axis is left when the other axes are hidden, so no need to specify the axes
+        self.panel.lbl_ss_spec_ded_aligner_xy.SetLabel("Step size (X, Y)" if show else "Step size")
 
     def _on_align_mode_done(self, f):
         """Not essential but good for logging and debugging."""
