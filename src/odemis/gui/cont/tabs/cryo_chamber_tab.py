@@ -795,8 +795,6 @@ class CryoChamberTab(Tab):
                 Posture.SEM_IMAGING,
                 Posture.SLM_IMAGING,
                 Posture.TRENCHING,
-                Posture.SLM_IMAGING,
-                Posture.TRENCHING,
             ]
             and current_posture in [
                 Posture.FIB_IMAGING,
@@ -805,8 +803,6 @@ class CryoChamberTab(Tab):
                 Posture.LOADING,
                 Posture.MILLING,
                 Posture.SEM_IMAGING,
-                Posture.SLM_IMAGING,
-                Posture.TRENCHING,
                 Posture.SLM_IMAGING,
                 Posture.TRENCHING,
             ]
