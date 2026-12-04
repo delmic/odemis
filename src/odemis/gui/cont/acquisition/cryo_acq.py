@@ -274,7 +274,7 @@ class CryoAcquiController(object):
         if self.acqui_mode is guimod.AcquiMode.FLM:
             self._panel.btn_acquire_features.Enable(not is_acquiring)
             self._panel.z_stack_chkbox.Enable(not is_acquiring)
-            self._panel.chk_use_autofocus_acquire_features.Enable(not is_acquiring)
+            self._update_autofocus_chkbox()
             self._panel.param_Zmin.Enable(not is_acquiring and self._zStackActive.value)
             self._panel.param_Zmax.Enable(not is_acquiring and self._zStackActive.value)
             self._panel.param_Zstep.Enable(not is_acquiring and self._zStackActive.value)
@@ -702,6 +702,28 @@ class CryoAcquiController(object):
         Refresh the list of streams to acquire when the posture changes.
         """
         self._on_streams_change(self._tab_data.streams.value)
+        self._update_autofocus_chkbox()
+
+    @call_in_wx_main
+    def _update_autofocus_chkbox(self) -> None:
+        """
+        Enable or disable the autofocus checkbox of the acquire features, depending on the
+        features, the acquisition state and the posture. It is not available in SLM posture.
+        """
+        if self.acqui_mode is not guimod.AcquiMode.FLM:
+            return
+
+        chk = self._panel.chk_use_autofocus_acquire_features
+        if self._tab_data.main.posture_manager.get_current_posture() == Posture.SLM_IMAGING:
+            chk.SetValue(False)
+            chk.Disable()
+            chk.SetToolTip("Autofocus before acquiring at features is not available in SLM posture.")
+        elif not self._tab_data.main.features.value:
+            chk.Disable()
+            chk.SetToolTip("Acquire features is disabled because no features are selected.")
+        else:
+            chk.Enable(not self._tab_data.main.is_acquiring.value)
+            chk.SetToolTip("Automatically focus at each feature before acquiring.")
 
     @call_in_wx_main
     def _on_streams_change(self, streams):
@@ -1081,7 +1103,6 @@ class CryoAcquiController(object):
         To enable/disable the acquire features button.
         """
         ENABLED_TOOLTIP = "Acquire at each feature using the current imaging settings."
-        ENABLED_AUTOFOCUS_TOOLTIP = "Automatically focus at each feature before acquiring."
         DISABLED_TOOLTIP = "Acquire features is disabled because no features are selected."
 
         if self.acqui_mode is guimod.AcquiMode.FIBSEM:
@@ -1090,13 +1111,10 @@ class CryoAcquiController(object):
         if features:
             self._panel.btn_acquire_features.Enable()
             self._panel.btn_acquire_features.SetToolTip(ENABLED_TOOLTIP)
-            self._panel.chk_use_autofocus_acquire_features.Enable()
-            self._panel.chk_use_autofocus_acquire_features.SetToolTip(ENABLED_AUTOFOCUS_TOOLTIP)
         else:
             self._panel.btn_acquire_features.Disable()
             self._panel.btn_acquire_features.SetToolTip(DISABLED_TOOLTIP)
-            self._panel.chk_use_autofocus_acquire_features.Disable()
-            self._panel.chk_use_autofocus_acquire_features.SetToolTip(DISABLED_TOOLTIP)
+        self._update_autofocus_chkbox()
 
         self._update_features_checklist(features)
         self._update_acquisition_time()
