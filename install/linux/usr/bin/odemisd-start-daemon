@@ -1,0 +1,37 @@
+#!/bin/bash
+# Start the Odemis back-end as a daemon, with only safe, fixed options.
+# It is meant to be run as root via sudo, without password (see /etc/sudoers.d/odemis).
+# So only the microscope file can be selected by the caller. All the other options
+# (log file, log level, strict syntax) are read from /etc/odemis.conf, which is
+# only writable by root.
+# Usage: odemisd-start-daemon MODEL_FILE
+
+# Note: the config file is a shell script which may refer to unset variables
+# (eg, $PYTHONPATH, as sudo resets the environment), so don't use "set -u".
+. /etc/odemis.conf
+
+set -e
+
+if [[ $# -ne 1 ]]; then
+    echo "Usage: $0 MODEL_FILE" >&2
+    exit 2
+fi
+
+# Use an absolute path, so that it cannot be interpreted as an option by odemisd
+if ! MODEL="$(realpath -e -- "$1")" || [[ ! -f "$MODEL" ]]; then
+    echo "Microscope file $1 not found or not a regular file" >&2
+    exit 2
+fi
+
+if ! [[ "${LOGLEVEL:-}" =~ ^[0-9]$ ]]; then
+    LOGLEVEL=1
+fi
+
+EXTRA_ARGS=()
+STRICT="${MODEL_STRICT_SYNTAX:-}"
+if [[ "${STRICT,,}" == "true" || "$STRICT" == "1" ]]; then
+    EXTRA_ARGS+=(--strict-children)
+fi
+
+exec /usr/bin/odemisd --daemonize --log-level "$LOGLEVEL" --log-target "${LOGFILE:-/var/log/odemis.log}" \
+     "${EXTRA_ARGS[@]}" "$MODEL"
