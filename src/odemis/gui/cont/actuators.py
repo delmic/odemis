@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License along with Ode
 
 from typing import Dict, Tuple, Optional
 
+from odemis import model
 from odemis.gui.util.widgets import VigilantAttributeConnector
 from odemis.gui.comp.combo import ComboBox
 import logging
@@ -248,3 +249,60 @@ class ActuatorController(object):
 
         # everything else we don't process
         event.Skip()
+
+
+class EBeamFocusStageLinkController:
+    """
+    Keeps the e-beam in focus when the stage moves along Z, by moving the e-beam focus
+    by the same amount, as long as the "follow" VA is True.
+    The stage Z is expected to increase away from the pole-piece (as in the linked
+    coordinates of the TFS stage), so that the working distance changes by the same amount.
+    """
+
+    def __init__(self, stage: model.Actuator, ebeam_focus: model.Actuator, follow: model.BooleanVA) -> None:
+        """
+        :param stage: The sample stage, with a z axis.
+        :param ebeam_focus: The e-beam focus, with a z axis (the working distance).
+        :param follow: When True, the e-beam focus follows the stage Z moves.
+        """
+        self._stage = stage
+        self._ebeam_focus = ebeam_focus
+        self._follow = follow
+        self._last_stage_z = None  # last stage Z position seen while the e-beam focus follows the stage
+        follow.subscribe(self._on_follow, init=True)
+
+    def _on_follow(self, follow: bool) -> None:
+        """
+        Start or stop following the stage Z moves with the e-beam focus.
+
+        :param follow: True to make the e-beam focus follow the stage Z, False to stop it.
+        """
+        if follow:
+            if self._last_stage_z is None:
+                self._last_stage_z = self._stage.position.value["z"]
+                self._stage.position.subscribe(self._on_stage_pos)
+                logging.debug("E-beam focus linked to stage Z at %s m", self._last_stage_z)
+        else:
+            self._stage.position.unsubscribe(self._on_stage_pos)
+            self._last_stage_z = None
+            logging.debug("E-beam focus unlinked from stage Z")
+
+    def _on_stage_pos(self, pos: Dict[str, float]) -> None:
+        """
+        Called when the stage position changes while the e-beam focus follows it.
+        Moves the e-beam focus by the stage Z shift.
+
+        :param pos: The new stage position.
+        """
+        prev_z = self._last_stage_z
+        if prev_z is None:  # Unlinked in the meantime
+            return
+        shift = pos["z"] - prev_z
+        if shift == 0:
+            return
+        self._last_stage_z = pos["z"]
+        try:
+            self._ebeam_focus.moveRel({"z": shift})
+            logging.debug("Moving e-beam focus by %s m to follow the stage Z", shift)
+        except Exception:
+            logging.exception("Failed to move the e-beam focus by %s m to follow the stage Z", shift)

@@ -534,6 +534,24 @@ class PnlTabSparc2Align(wx.Panel):
 
             grid = wx.GridBagSizer(vgap=5, hgap=5)
 
+            self.btn_link_ebeam_focus_stage = ImageTextToggleButton(
+                panel,
+                label="Link",
+                icon=img.getBitmap("icon/ico_link_ebeam_focus_stage.png"),
+                height=24,
+                face_colour="def",
+                active_colour=self._theme.control_active,
+                style=wx.ALIGN_CENTRE,
+            )
+            self.btn_link_ebeam_focus_stage.SetMinSize((90, -1))
+            self.btn_link_ebeam_focus_stage.SetForegroundColour(self._theme.button_text)
+            self.btn_link_ebeam_focus_stage.SetToolTip(
+                "If active, the e-beam focus follows the stage Z movements, "
+                "so that the e-beam stays in focus (e.g. during auto align)."
+            )
+            self.btn_link_ebeam_focus_stage.Hide()
+            grid.Add(self.btn_link_ebeam_focus_stage, pos=(0, 0), flag=wx.LEFT, border=5)
+
             self.btn_auto_align = create_text_button(
                 panel,
                 "Auto align",
@@ -542,7 +560,7 @@ class PnlTabSparc2Align(wx.Panel):
                 min_size=(90, -1),
             )
             self.btn_auto_align.Hide()
-            grid.Add(self.btn_auto_align, pos=(0, 0), flag=wx.LEFT, border=5)
+            grid.Add(self.btn_auto_align, pos=(1, 0), flag=wx.LEFT, border=5)
 
             self.gauge_auto_align = wx.Gauge(
                 panel, size=(-1, 10), range=100, style=wx.GA_SMOOTH
@@ -550,7 +568,7 @@ class PnlTabSparc2Align(wx.Panel):
             self.gauge_auto_align.SetValue(0)
             self.gauge_auto_align.Hide()
             grid.Add(
-                self.gauge_auto_align, pos=(0, 1), flag=wx.ALL | wx.EXPAND, border=7
+                self.gauge_auto_align, pos=(1, 1), flag=wx.ALL | wx.EXPAND, border=7
             )
             grid.AddGrowableCol(1)
             sizer.Add(grid, flag=wx.BOTTOM | wx.EXPAND, border=10)
