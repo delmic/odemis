@@ -114,7 +114,11 @@ def parse_config(configfile):
     return config
 
 
-odemis_config = parse_config("/etc/odemis.conf")
+ODEMIS_CONFIG_FILE = "/etc/odemis.conf"
+# Script to start the back-end as root (via sudo), without password
+BACKEND_LAUNCHER = "/usr/bin/odemisd-start-daemon"
+
+odemis_config = parse_config(ODEMIS_CONFIG_FILE)
 
 # Updates the python path if requested
 if "PYTHONPATH" in odemis_config:
@@ -358,12 +362,20 @@ class BackendStarter(object):
                 logging.warning("Failed to create cgroup for memory limitation: %s", ex)
 
         logging.info("Starting back-end...")
-        odemisd_cmd = ["sudo", "odemisd", "--daemonize",
-                 "--log-level", self._config["LOGLEVEL"],
-                 "--log-target", self._config["LOGFILE"],
-                 modelfile]
-        if self._config.get("MODEL_STRICT_SYNTAX", "").lower() in ("true", "1"):
-            odemisd_cmd.append("--strict-children")
+        # Normally, use the launcher, which is allowed to run as root without password
+        # (sudoers rule) and reads the log and syntax options directly from odemis.conf.
+        # If it's not available, or the log file is non-standard, call odemisd directly,
+        # which requires the user to have full sudo rights (and typically type the password).
+        default_logfile = parse_config(ODEMIS_CONFIG_FILE).get("LOGFILE")
+        if os.path.exists(BACKEND_LAUNCHER) and self._config["LOGFILE"] == default_logfile:
+            odemisd_cmd = ["sudo", BACKEND_LAUNCHER, modelfile]
+        else:
+            odemisd_cmd = ["sudo", "odemisd", "--daemonize",
+                           "--log-level", self._config["LOGLEVEL"],
+                           "--log-target", self._config["LOGFILE"],
+                           modelfile]
+            if self._config.get("MODEL_STRICT_SYNTAX", "").lower() in ("true", "1"):
+                odemisd_cmd.append("--strict-children")
 
         logging.debug("Running: %s", " ".join(odemisd_cmd))
 
