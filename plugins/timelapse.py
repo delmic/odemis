@@ -37,7 +37,7 @@ import queue
 import threading
 import time
 from collections import OrderedDict
-from typing import List
+from typing import List, Optional, Tuple
 
 import numpy
 import wx
@@ -86,7 +86,7 @@ class TimelapsePlugin(Plugin):
             "control_type": odemis.gui.CONTROL_NONE,  # hidden by default
         }),
         ("saveSeparateFiles", {
-            "label": "Save each time acquisition separately",
+            "label": "Separate files",
             "tooltip": "If checked, each time acquisition will be saved in a separate file. "
                        "If unchecked, all time acquisitions will be saved in a single file using the extra 'Time' dimension.",
             "control_type": odemis.gui.CONTROL_CHECK,
@@ -187,12 +187,14 @@ class TimelapsePlugin(Plugin):
                 ss.remove(s)
         return ss
 
-    def _get_acq_streams(self):
+    def _get_acq_streams(self) -> Tuple[List[Stream], List[Stream]]:
         """
-        Return the streams that should be used for acquisition
-        return:
-           acq_st (list of streams): the streams to be acquired at every repetition
-           last_st (list of streams): streams to be acquired at the end
+        Return the streams that should be used for acquisition. If the data is
+        to be merged in a single file, and some streams cannot be merged, a
+        warning is shown and the acquisition is disabled.
+
+        :returns: the streams to be acquired at every repetition, and the
+            streams to be acquired only at the end
         """
         if not self._dlg:
             return [], []
@@ -228,10 +230,10 @@ class TimelapsePlugin(Plugin):
             ss = [s for s in ss if not isinstance(s, stream.EMStream)]
 
         if not self.saveSeparateFiles.value:
-            backlisted = self._check_blacklisted_streams(ss + last_ss)
-            if backlisted:
+            blacklisted = self._check_blacklisted_streams(ss + last_ss)
+            if blacklisted:
                 self._dlg.setAcquisitionInfo("Cannot merge %s into a single file (non-spatial streams).\n"
-                                             "Use separate files instead." % (", ".join(s.name.value for s in backlisted)), lvl=logging.WARNING)
+                                             "Use separate files instead." % (", ".join(s.name.value for s in blacklisted)), lvl=logging.WARNING)
                 self._dlg.enable_buttons(False)
             else:
                 self._dlg.enable_buttons(True)
@@ -366,8 +368,8 @@ class TimelapsePlugin(Plugin):
         Temporal/spectral streams don't work well with timelapse being
         merged into a single file.
 
-        :param ss: the list of streams to check for blacklisting
-        :return:the blacklisted streams found, or empty list if none
+        :param ss: the streams to check for blacklisting
+        :returns: the blacklisted streams found, or an empty list if none
         """
         blacklisted = []
         for s in ss:
@@ -375,17 +377,21 @@ class TimelapsePlugin(Plugin):
                 blacklisted.append(s)
         return blacklisted
 
-    def _stack_frames(self, frames, rel_times):
+    def _stack_frames(self, frames: List[model.DataArray], rel_times: List[float]) -> model.DataArray:
         """
         Combine a series of images of the same stream, acquired at different
         times, into a single DataArray with an extra "T" dimension.
-        frames (list of DataArray): the successive images, all of the same shape
-        rel_times (list of float): time (s) of each frame, relative to the first one
-        return (DataArray): a single array, with a "T" dimension inserted in
-          2nd position (CTZYX order)
-        raises ValueError: if the frames cannot be stacked (eg, already has a
-          "T" dimension of size > 1, or the shapes don't match)
+
+        :param frames: the successive images, all of the same shape
+        :param rel_times: time (s) of each frame, relative to the first one
+        :returns: a single array, with a "T" dimension inserted in 2nd position
+            (CTZYX order)
+        :raises ValueError: if the frames cannot be stacked (eg, already has a
+            "T" dimension of size > 1, or the shapes don't match)
         """
+        if len(frames) != len(rel_times):
+            raise ValueError("%d frames but %d times" % (len(frames), len(rel_times)))
+
         dims = frames[0].metadata.get(model.MD_DIMS, "CTZYX"[-frames[0].ndim:])
         if "T" in dims:
             ti = dims.index("T")
@@ -415,32 +421,66 @@ class TimelapsePlugin(Plugin):
         data = numpy.stack(frames, axis=1)
         return model.DataArray(data, md)
 
-    def _merge_time_series(self, all_das, times):
+    def _merge_time_series(self, all_das: List[List[model.DataArray]], times: List[float]) -> List[model.DataArray]:
         """
         Combine a series of acquisitions of the same streams, taken at
         different times, into a single DataArray per stream, with an extra
         dimension for the time.
-        all_das (list of list of DataArray): for each repetition, the
-          DataArrays returned for each stream (in the same order every repetition)
-        times (list of float): the time (as given by time.time()) at which
-          each repetition started
-        return (list of DataArray): one DataArray per stream, with a new "T"
-          dimension corresponding to the repetitions
+
+        :param all_das: for each repetition, the DataArrays returned for each
+            stream (in the same order every repetition)
+        :param times: the time (as given by time.time()) of each repetition
+        :returns: one DataArray per stream, with a new "T" dimension
+            corresponding to the repetitions
+        :raises ValueError: if the repetitions cannot be merged (eg, different
+            number of DataArrays, or different shapes)
         """
         t0 = times[0]
         rel_times = [t - t0 for t in times]
 
         nb_das = len(all_das[0])
+        if any(len(das) != nb_das for das in all_das):
+            raise ValueError("Repetitions have different numbers of DataArrays")
+
         merged = []
         for j in range(nb_das):
             frames = [rep[j] for rep in all_das]
-            try:
-                merged.append(self._stack_frames(frames, rel_times))
-            except Exception:
-                logging.exception("Failed to merge the time series for stream %d, "
-                                   "will only keep the last acquisition", j)
-                merged.append(frames[-1])
+            merged.append(self._stack_frames(frames, rel_times))
         return merged
+
+    def _save_merged(self, dlg: AcquisitionDialog, fn: str, fn_pat: str,
+                     all_das: List[List[model.DataArray]], times: List[float],
+                     extra_das: Optional[List[model.DataArray]] = None) -> None:
+        """
+        Save a series of acquisitions in a single file, with an extra time
+        dimension. If they cannot be merged, no data is dropped: each repetition
+        is saved in a separate file instead, and the user is warned.
+
+        :param dlg: the acquisition dialog, used to warn the user
+        :param fn: the filename of the single file
+        :param fn_pat: the filename pattern (with one integer placeholder) used
+            if the repetitions have to be saved separately
+        :param all_das: for each repetition, the DataArrays of each stream
+        :param times: the time (as given by time.time()) of each repetition
+        :param extra_das: DataArrays acquired only on the last repetition, which
+            are saved as is
+        """
+        try:
+            merged_das = self._merge_time_series(all_das, times)
+        except Exception:
+            logging.exception("Failed to merge the %d repetitions in a single file, "
+                              "will save them in separate files", len(all_das))
+            dlg.setAcquisitionInfo("The acquisitions could not be merged into a single file.\n"
+                                   "They are saved in separate files instead.", lvl=logging.WARNING)
+            for i, das in enumerate(all_das):
+                if extra_das and i == len(all_das) - 1:
+                    das = das + extra_das
+                self._save_data(fn_pat % (i,), das)
+            return
+
+        if extra_das:
+            merged_das += extra_das
+        self._save_data(fn, merged_das)
 
     def acquire(self, dlg):
         main_data = self.main_app.main_data
@@ -475,12 +515,16 @@ class TimelapsePlugin(Plugin):
         logging.debug("Closing dialog")
         dlg.Close()
 
-    def _fast_acquire_one(self, dlg, st, last_ss):
+    def _fast_acquire_one(self, dlg: AcquisitionDialog, st: LiveStream, last_ss: List[Stream]) -> None:
         """
-        Acquires one stream, *as fast as possible* (ie, the period is not used).
-        Only works with LiveStreams (and not with MDStreams)
-        st (LiveStream)
-        last_ss (list of Streams): all the streams to be acquire on the last time
+        Acquires one stream, as fast as possible (ie, the period is not used).
+        Only works with LiveStreams (and not with MDStreams). The data is saved
+        either in one file per acquisition, or in a single file with an extra
+        time dimension, depending on saveSeparateFiles.
+
+        :param dlg: the acquisition dialog
+        :param st: the stream to acquire
+        :param last_ss: all the streams to be acquired on the last time
         """
         # Essentially, we trick a little bit the stream, by convincing it that
         # we want a live view, but instead of display the data, we store them.
@@ -519,9 +563,8 @@ class TimelapsePlugin(Plugin):
                 if one_file and self._fast_frames:
                     logging.info("Saving the %d frames acquired before cancellation",
                                  len(self._fast_frames))
-                    merged_das = self._merge_time_series(
-                        [[da] for da in self._fast_frames], self._fast_times)
-                    self._save_data(fn, merged_das)
+                    self._save_merged(dlg, fn, fn_pat,
+                                      [[da] for da in self._fast_frames], self._fast_times)
                 self._fast_frames = []
                 self._fast_times = []
                 dlg.resumeSettings()
@@ -538,18 +581,19 @@ class TimelapsePlugin(Plugin):
             ss = [st] + last_ss
             f.set_progress(remaining_time=acqmng.estimateTime(ss))
             das, e = acqmng.acquire(ss, self.main_app.main_data.settings_obs).result()
-            if one_file:
+            if e is not None:
+                logging.warning("Last acquisition failed, so it is saved separately: %s", e)
+            if one_file and e is None:
                 extra_das = das[1:]
                 self._fast_frames.append(das[0])
                 self._fast_times.append(time.time())
             else:
+                # Separate files mode, or incomplete data which cannot be merged
                 self._save_data(fn_pat % (nb,), das)
 
-        if one_file:
-            merged_das = self._merge_time_series([[da] for da in self._fast_frames], self._fast_times)
-            if extra_das:
-                merged_das += extra_das
-            self._save_data(fn, merged_das)
+        if one_file and self._fast_frames:
+            self._save_merged(dlg, fn, fn_pat, [[da] for da in self._fast_frames],
+                              self._fast_times, extra_das)
         self._fast_frames = []
         self._fast_times = []
 
@@ -561,7 +605,24 @@ class TimelapsePlugin(Plugin):
         self._acq_completed.set()
         return True
 
-    def _hijack_live_stream(self, st, f, nb, fn_pat, extra_dur=0, one_file=False):
+    def _hijack_live_stream(self, st: LiveStream, f: model.ProgressiveFuture, nb: int,
+                            fn_pat: str, extra_dur: float = 0, one_file: bool = False) -> None:
+        """
+        Replace the image update of a live stream so that every new raw data
+        received is stored instead of being displayed. The acquisition is
+        stopped once nb data have been received.
+
+        :param st: the stream to hijack
+        :param f: the future representing the acquisition, used to report the progress
+        :param nb: the number of data to receive
+        :param fn_pat: the filename pattern (with one integer placeholder) used
+            to save each data, when one_file is False
+        :param extra_dur: the time (s) of the acquisition still to be done after
+            this one, used for the remaining time estimation
+        :param one_file: if True, the data is kept in memory (in _fast_frames and
+            _fast_times) to be saved later in a single file, instead of being
+            saved immediately in separate files
+        """
         st._old_shouldUpdateHistogram = st._shouldUpdateHistogram
         st._shouldUpdateHistogram = lambda: None
         self._data_received = 0
@@ -573,11 +634,7 @@ class TimelapsePlugin(Plugin):
             i = self._data_received
             self._data_received += 1
             logging.debug("Received data %d", i)
-            if self._data_received == nb:
-                logging.debug("Stopping the stream")
-                st.is_active.value = False
-                self._acq_completed.set()
-            elif self._data_received > nb:
+            if self._data_received > nb:
                 # sometimes it goes too fast, and an extra data is received
                 logging.debug("Skipping extra data")
                 return
@@ -596,6 +653,13 @@ class TimelapsePlugin(Plugin):
             dur = dur_one * left + extra_dur
             f.set_progress(remaining_time=dur)
 
+            # Only signal the end once the last data is stored, so that the
+            # waiting thread cannot use the data before it's complete
+            if self._data_received == nb:
+                logging.debug("Stopping the stream")
+                st.is_active.value = False
+                self._acq_completed.set()
+
         st._old_shouldUpdateImage = st._shouldUpdateImage
         st._shouldUpdateImage = store_raw_data
 
@@ -605,7 +669,16 @@ class TimelapsePlugin(Plugin):
         st._shouldUpdateHistogram = st._old_shouldUpdateHistogram
         del st._old_shouldUpdateHistogram
 
-    def _acquire_multi(self, dlg, ss, last_ss):
+    def _acquire_multi(self, dlg: AcquisitionDialog, ss: List[Stream], last_ss: List[Stream]) -> None:
+        """
+        Acquire the streams repeatedly, once per period. The data is saved
+        either in one file per repetition, or in a single file with an extra
+        time dimension, depending on saveSeparateFiles.
+
+        :param dlg: the acquisition dialog
+        :param ss: the streams to be acquired at every repetition
+        :param last_ss: the streams to be acquired only on the last repetition
+        """
         p = self.period.value
         nb = self.numberOfAcquisitions.value
         one_file = not self.saveSeparateFiles.value
@@ -634,7 +707,7 @@ class TimelapsePlugin(Plugin):
         # last_ss is appended) on every repetition. A single Stream can return
         # more than one DataArray (eg, a MultipleDetectorStream combining SEM,
         # CL and AR acquisition), so this cannot be assumed to be len(ss): it's
-        # measured from the first repetition instead.
+        # measured from the first complete repetition instead.
         nb_regular_das = None
         all_das = []  # for one_file mode: one entry per repetition, list of DataArray
         all_times = []  # for one_file mode: start time of each repetition
@@ -650,23 +723,22 @@ class TimelapsePlugin(Plugin):
             startt = time.time()
             f.set_progress(remaining_time=dur)
             das, e = acqmng.acquire(ss, self.main_app.main_data.settings_obs).result()
-            if f.cancelled():
-                if one_file and all_das:
-                    logging.info("Saving the %d repetitions acquired before cancellation",
-                                 len(all_das))
-                    merged_das = self._merge_time_series(all_das, all_times)
-                    if extra_das:
-                        merged_das += extra_das
-                    self._save_data(fn, merged_das)
-                dlg.resumeSettings()
-                return
+            incomplete = one_file and e is not None
+            if incomplete:
+                # Some streams failed, so the DataArrays cannot be matched with the
+                # ones of the other repetitions: save them on their own and stop,
+                # instead of silently truncating the series.
+                logging.warning("Acquisition %d failed, stopping the timelapse: %s", i, e)
+                dlg.setAcquisitionInfo("Acquisition %d failed, the timelapse is stopped.\n"
+                                       "The incomplete data is saved in a separate file." % (i,),
+                                       lvl=logging.WARNING)
+                self._save_data(fn_pat % (i,), das)
+            elif one_file:
+                if nb_regular_das is None:
+                    # First repetition: last_ss hasn't been added to ss yet, so
+                    # every DataArray returned belongs to a "regular" stream.
+                    nb_regular_das = len(das)
 
-            if nb_regular_das is None:
-                # First repetition: last_ss hasn't been added to ss yet, so
-                # every DataArray returned belongs to a "regular" stream.
-                nb_regular_das = len(das)
-
-            if one_file:
                 # acqmng.acquire() can return the stream's own .raw list (eg, for
                 # simple LiveStreams), whose elements get replaced in place on
                 # the next repetition, so they must be copied to be kept.
@@ -677,6 +749,17 @@ class TimelapsePlugin(Plugin):
             else:
                 self._save_data(fn_pat % (i,), das)
 
+            if f.cancelled() or incomplete:
+                if one_file and all_das:
+                    logging.info("Saving the %d repetitions acquired before stopping",
+                                 len(all_das))
+                    self._save_merged(dlg, fn, fn_pat, all_das, all_times, extra_das)
+                dlg.resumeSettings()
+                if incomplete and not f.cancelled():
+                    self._stop_saving_threads()  # Wait for all the data to be stored
+                    f.set_exception(e)
+                return
+
             # Wait the period requested, excepted the last time
             if left > 1:
                 sleept = (startt + p) - time.time()
@@ -686,10 +769,7 @@ class TimelapsePlugin(Plugin):
                     logging.info("Immediately starting next acquisition, %g s late", -sleept)
 
         if one_file:
-            merged_das = self._merge_time_series(all_das, all_times)
-            if extra_das:
-                merged_das += extra_das
-            self._save_data(fn, merged_das)
+            self._save_merged(dlg, fn, fn_pat, all_das, all_times, extra_das)
 
         self._stop_saving_threads()  # Wait for all the data to be stored
         f.set_result(None)  # Indicate it's over
