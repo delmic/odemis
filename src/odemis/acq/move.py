@@ -120,6 +120,7 @@ _SCAN_ROTATION_OFFSET = {
     Posture.SEM_IMAGING: 0,
     Posture.TRENCHING: math.pi,  # Compensate for 180° stage rotation
     Posture.MILLING: 0,
+    Posture.SLM_IMAGING: 0,  # Same stage orientation as MILLING, so the FIB image matches the FIBSEM tab
 }
 
 # For these postures, only MD_ROTATION_COR of the "ccd" component is updated (the actual
