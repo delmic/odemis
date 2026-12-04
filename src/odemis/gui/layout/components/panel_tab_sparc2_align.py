@@ -440,9 +440,9 @@ class PnlTabSparc2Align(wx.Panel):
                 flag=wx.RIGHT | wx.ALIGN_RIGHT | wx.ALIGN_CENTRE_VERTICAL,
                 border=5,
             )
-            minus_btn = self._arrow_button(minus_btn_attr, panel, "\u2190")
+            minus_btn = self._arrow_button(minus_btn_attr, panel, "←")
             grid.Add(minus_btn, pos=(0, 1))
-            plus_btn = self._arrow_button(plus_btn_attr, panel, "\u2192")
+            plus_btn = self._arrow_button(plus_btn_attr, panel, "→")
             grid.Add(plus_btn, pos=(0, 3))
             plus_label = self._axis_label(
                 plus_label_attr, panel, "+X", align_left=True
@@ -468,55 +468,81 @@ class PnlTabSparc2Align(wx.Panel):
 
         with vbox() as sizer:
             sizer.Add(self._section_title(panel, "Lens"), flag=wx.ALL, border=5)
+            self.lbl_ss_spec_ded_aligner_xy = self._label(panel, "Step size (X, Y)")
             sizer.Add(
-                self._step_size_row(panel, "slider_spec_ded_aligner_xy"),
+                self._step_size_row(
+                    panel,
+                    "slider_spec_ded_aligner_xy",
+                    label=self.lbl_ss_spec_ded_aligner_xy,
+                ),
                 flag=wx.LEFT | wx.RIGHT | wx.EXPAND,
                 border=5,
             )
-            sizer.Add(
-                self._build_xy_grid(
-                    panel,
-                    py="lbl_spec_ded_aligner_py",
-                    my="lbl_spec_ded_aligner_my",
-                    px="lbl_spec_ded_aligner_px",
-                    mx="lbl_spec_ded_aligner_mx",
-                    btn_py="btn_p_spec_ded_aligner_y",
-                    btn_my="btn_m_spec_ded_aligner_y",
-                    btn_mx="btn_m_spec_ded_aligner_x",
-                    btn_px="btn_p_spec_ded_aligner_x",
-                ),
-                flag=wx.ALIGN_CENTRE,
-            )
 
-            self.lbl_ss_spec_ded_aligner_z = self._label(panel, LABEL_STEP_SIZE)
-            sizer.Add(
-                self.lbl_ss_spec_ded_aligner_z, flag=wx.LEFT, border=5
-            )
+            self.lbl_ss_spec_ded_aligner_z = self._label(panel, "Step size (Z)")
             self.slider_spec_ded_aligner_z = self._slider(
                 panel, value=0.000025, min_val=0.0000003, max_val=0.003
             )
             sizer.Add(
-                self.slider_spec_ded_aligner_z,
+                self._step_size_row(
+                    panel,
+                    "slider_spec_ded_aligner_z",
+                    label=self.lbl_ss_spec_ded_aligner_z,
+                    slider=self.slider_spec_ded_aligner_z,
+                ),
                 flag=wx.LEFT | wx.RIGHT | wx.EXPAND,
                 border=5,
             )
 
-            sizer.Add(
-                self._build_xy_grid(
-                    panel,
-                    py="lbl_spec_ded_aligner_pz",
-                    my="lbl_spec_ded_aligner_mz",
-                    px=None,
-                    mx=None,
-                    btn_py="btn_m_spec_ded_aligner_z",
-                    btn_my="btn_p_spec_ded_aligner_z",
-                    btn_mx=None,
-                    btn_px=None,
-                    single_row=True,
-                ),
-                flag=wx.TOP | wx.BOTTOM | wx.ALIGN_CENTRE,
-                border=10,
+            xy_grid = self._build_xy_grid(
+                panel,
+                py="lbl_spec_ded_aligner_py",
+                my="lbl_spec_ded_aligner_my",
+                px="lbl_spec_ded_aligner_px",
+                mx="lbl_spec_ded_aligner_mx",
+                btn_py="btn_p_spec_ded_aligner_y",
+                btn_my="btn_m_spec_ded_aligner_y",
+                btn_mx="btn_m_spec_ded_aligner_x",
+                btn_px="btn_p_spec_ded_aligner_x",
             )
+            # Z axis, as a column on the right of the X/Y buttons
+            self.lbl_spec_ded_aligner_pz = self._axis_label(
+                "lbl_spec_ded_aligner_pz", panel, "+Z"
+            )
+            xy_grid.Add(
+                self.lbl_spec_ded_aligner_pz,
+                pos=(0, 6),
+                flag=wx.TOP | wx.BOTTOM | wx.ALIGN_CENTRE,
+                border=5,
+            )
+            self.btn_p_spec_ded_aligner_z = self._arrow_button(
+                "btn_p_spec_ded_aligner_z", panel, "↑"
+            )
+            xy_grid.Add(
+                self.btn_p_spec_ded_aligner_z,
+                pos=(1, 6),
+                flag=wx.LEFT | wx.RIGHT,
+                border=7,
+            )
+            self.btn_m_spec_ded_aligner_z = self._arrow_button(
+                "btn_m_spec_ded_aligner_z", panel, "↓"
+            )
+            xy_grid.Add(
+                self.btn_m_spec_ded_aligner_z,
+                pos=(3, 6),
+                flag=wx.LEFT | wx.RIGHT,
+                border=7,
+            )
+            self.lbl_spec_ded_aligner_mz = self._axis_label(
+                "lbl_spec_ded_aligner_mz", panel, "-Z"
+            )
+            xy_grid.Add(
+                self.lbl_spec_ded_aligner_mz,
+                pos=(4, 6),
+                flag=wx.TOP | wx.BOTTOM | wx.ALIGN_CENTRE,
+                border=5,
+            )
+            sizer.Add(xy_grid, flag=wx.BOTTOM | wx.ALIGN_CENTRE, border=10)
 
         panel.SetSizer(sizer)
         return panel
@@ -628,7 +654,7 @@ class PnlTabSparc2Align(wx.Panel):
                 flag=wx.TOP | wx.BOTTOM | wx.ALIGN_CENTRE,
                 border=5,
             )
-            self.btn_p_stage_z = self._arrow_button("btn_p_stage_z", panel, "\u2191")
+            self.btn_p_stage_z = self._arrow_button("btn_p_stage_z", panel, "↑")
             self.btn_p_stage_z.Hide()
             xy_grid.Add(
                 self.btn_p_stage_z,
@@ -636,7 +662,7 @@ class PnlTabSparc2Align(wx.Panel):
                 flag=wx.LEFT | wx.RIGHT,
                 border=7,
             )
-            self.btn_m_stage_z = self._arrow_button("btn_m_stage_z", panel, "\u2193")
+            self.btn_m_stage_z = self._arrow_button("btn_m_stage_z", panel, "↓")
             self.btn_m_stage_z.Hide()
             xy_grid.Add(
                 self.btn_m_stage_z,
@@ -688,7 +714,7 @@ class PnlTabSparc2Align(wx.Panel):
                 border=5,
             )
             self.btn_p_light_aligner_z = self._arrow_button(
-                None, panel, "\u2191"
+                None, panel, "↑"
             )
             grid.Add(self.btn_p_light_aligner_z, pos=(1, 2))
 
@@ -704,11 +730,11 @@ class PnlTabSparc2Align(wx.Panel):
                 border=5,
             )
             self.btn_m_light_aligner_x = self._arrow_button(
-                None, panel, "\u2190"
+                None, panel, "←"
             )
             grid.Add(self.btn_m_light_aligner_x, pos=(2, 1))
             self.btn_p_light_aligner_x = self._arrow_button(
-                None, panel, "\u2192"
+                None, panel, "→"
             )
             grid.Add(self.btn_p_light_aligner_x, pos=(2, 3))
             self.lbl_p_light_aligner_x = self._axis_label(
@@ -721,7 +747,7 @@ class PnlTabSparc2Align(wx.Panel):
                 border=5,
             )
             self.btn_m_light_aligner_z = self._arrow_button(
-                None, panel, "\u2193"
+                None, panel, "↓"
             )
             grid.Add(self.btn_m_light_aligner_z, pos=(3, 2))
             self.lbl_m_light_aligner_z = self._axis_label(
@@ -985,20 +1011,18 @@ class PnlTabSparc2Align(wx.Panel):
         btn_my: str,
         btn_mx: Optional[str],
         btn_px: Optional[str],
-        single_row: bool = False,
     ) -> wx.GridBagSizer:
-        """Build a plus/minus X/Y (or single-column) actuator button grid.
+        """Build a plus/minus X/Y actuator button grid.
 
         :param parent: Parent window.
-        :param py: Public +Y (or top) label attribute name, or None.
-        :param my: Public -Y (or bottom) label attribute name, or None.
+        :param py: Public +Y label attribute name, or None.
+        :param my: Public -Y label attribute name, or None.
         :param px: Public +X label attribute name, or None.
         :param mx: Public -X label attribute name, or None.
         :param btn_py: Public up-arrow button attribute name.
         :param btn_my: Public down-arrow button attribute name.
         :param btn_mx: Public left-arrow button attribute name, or None.
         :param btn_px: Public right-arrow button attribute name, or None.
-        :param single_row: Build only the vertical (Y) column, no X row.
         :returns: Actuator button grid.
         """
         grid = wx.GridBagSizer(vgap=0, hgap=5)
@@ -1014,34 +1038,33 @@ class PnlTabSparc2Align(wx.Panel):
                 label, pos=(4, 2), flag=wx.TOP | wx.BOTTOM | wx.ALIGN_CENTRE, border=5
             )
 
-        up_btn = self._arrow_button(btn_py, parent, "\u2191")
+        up_btn = self._arrow_button(btn_py, parent, "↑")
         grid.Add(up_btn, pos=(1, 2), flag=wx.LEFT | wx.RIGHT, border=7)
-        down_btn = self._arrow_button(btn_my, parent, "\u2193")
+        down_btn = self._arrow_button(btn_my, parent, "↓")
         grid.Add(down_btn, pos=(3, 2), flag=wx.LEFT | wx.RIGHT, border=7)
 
-        if not single_row:
-            if mx is not None:
-                label = self._axis_label(mx, parent, "-X")
-                grid.Add(
-                    label,
-                    pos=(2, 0),
-                    flag=wx.RIGHT | wx.ALIGN_RIGHT | wx.ALIGN_CENTRE_VERTICAL,
-                    border=5,
-                )
-            if btn_mx is not None:
-                left_btn = self._arrow_button(btn_mx, parent, "\u2190")
-                grid.Add(left_btn, pos=(2, 1))
-            if btn_px is not None:
-                right_btn = self._arrow_button(btn_px, parent, "\u2192")
-                grid.Add(right_btn, pos=(2, 3))
-            if px is not None:
-                label = self._axis_label(px, parent, "+X", align_left=True)
-                grid.Add(
-                    label,
-                    pos=(2, 4),
-                    flag=wx.LEFT | wx.ALIGN_CENTRE_VERTICAL,
-                    border=5,
-                )
+        if mx is not None:
+            label = self._axis_label(mx, parent, "-X")
+            grid.Add(
+                label,
+                pos=(2, 0),
+                flag=wx.RIGHT | wx.ALIGN_RIGHT | wx.ALIGN_CENTRE_VERTICAL,
+                border=5,
+            )
+        if btn_mx is not None:
+            left_btn = self._arrow_button(btn_mx, parent, "←")
+            grid.Add(left_btn, pos=(2, 1))
+        if btn_px is not None:
+            right_btn = self._arrow_button(btn_px, parent, "→")
+            grid.Add(right_btn, pos=(2, 3))
+        if px is not None:
+            label = self._axis_label(px, parent, "+X", align_left=True)
+            grid.Add(
+                label,
+                pos=(2, 4),
+                flag=wx.LEFT | wx.ALIGN_CENTRE_VERTICAL,
+                border=5,
+            )
 
         return grid
 
@@ -1070,9 +1093,9 @@ class PnlTabSparc2Align(wx.Panel):
             flag=wx.RIGHT | wx.ALIGN_RIGHT | wx.ALIGN_CENTRE_VERTICAL,
             border=5,
         )
-        minus_btn = self._arrow_button(minus_btn_attr, parent, "\u2190")
+        minus_btn = self._arrow_button(minus_btn_attr, parent, "←")
         grid.Add(minus_btn, pos=(0, 1))
-        plus_btn = self._arrow_button(plus_btn_attr, parent, "\u2192")
+        plus_btn = self._arrow_button(plus_btn_attr, parent, "→")
         grid.Add(plus_btn, pos=(0, 3))
         plus_label = self._axis_label(plus_label_attr, parent, "+X", align_left=True)
         grid.Add(
