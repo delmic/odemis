@@ -29,6 +29,8 @@ This module contains classes to control the actions related to the milling.
 import logging
 import math
 import os
+import shutil
+import tempfile
 from concurrent.futures import CancelledError, Future
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -46,6 +48,7 @@ from odemis.acq.feature import (
 )
 from odemis.acq.milling import fibsemos, millmng
 from odemis.acq.milling.millmng import MillingWorkflowTask, run_automated_milling
+from odemis.acq.milling.system_state import capture_system_state, validate_system_state
 from odemis.acq.milling.patterns import (
     CorrelationPatternParameters,
     MicroexpansionPatternParameters,
@@ -297,6 +300,7 @@ class FibucialMillingTaskController:
         self._subscribed_vas: List[model.VigilantAttributeBase] = []
         self._updating_shapes = False
         self._mill_future: Optional[model.ProgressiveFuture] = None
+        self._mill_tmp_dir: Optional[str] = None
 
         self.cross_pattern = CrossPatternParameters(
             width=2e-6,
@@ -542,20 +546,62 @@ class FibucialMillingTaskController:
         # disable moving milling patterns while milling
         self.allow_milling_pattern_move = False
 
-        self._mill_future = millmng.run_milling_tasks(tasks=[self.milling_task], fib_stream=self._fib_stream)
+        try:
+            self._mill_future = self._start_milling()
+        except Exception:
+            logging.exception("Failed to start fibucial milling")
+            self._on_milling_done(None, "Fibucial milling failed to start")
+            return
         self._mill_future.add_done_callback(self._on_milling_done)
         self._panel.Layout()
 
+    def _start_milling(self) -> Future:
+        """
+        Start the milling of the cross pattern, using the backend matching the microscope.
+        The Tescan microscope can only mill via fibsemOS, which needs a feature holding the
+        reference FIB image. A temporary feature is created from the current FIB image.
+        :returns: the milling future
+        :raises ValueError: if no FIB image is available or the imaging settings are invalid
+        """
+        stage_md = self._main_data_model.stage_bare.getMetadata()
+        if stage_md.get(model.MD_CALIB, {}).get("version") != "tescan_1":
+            return millmng.run_milling_tasks(tasks=[self.milling_task], fib_stream=self._fib_stream)
+
+        ref_img = self._get_reference_image()
+        if ref_img is None:
+            raise ValueError("No FIB image available as reference for the milling")
+        system_state = capture_system_state()
+        validate_system_state(system_state)
+
+        feature = CryoFeature(name="Fibucial",
+                              stage_position=self._main_data_model.stage_bare.position.value.copy(),
+                              fm_focus_position={})
+        feature.reference_image = model.DataArray(ref_img, metadata=ref_img.metadata.copy())
+        feature.system_state = system_state
+        feature.milling_alignment_area.value = constrain_milling_alignment_area(
+            feature.milling_alignment_area.value, ref_img.shape)
+
+        self._mill_tmp_dir = tempfile.mkdtemp(prefix="fibucial_")
+        return fibsemos.run_milling_tasks_fibsemos(tasks=[self.milling_task], feature=feature,
+                                                   path=self._mill_tmp_dir)
+
     @call_in_wx_main
-    def _on_milling_done(self, future: Optional[model.ProgressiveFuture]) -> None:
-        """Update UI when fibucial milling completes, fails or is cancelled."""
+    def _on_milling_done(self, future: Optional[model.ProgressiveFuture], failure: Optional[str] = None) -> None:
+        """
+        Update UI when fibucial milling completes, fails or is cancelled.
+        :param future: the milling future, or None if cancelled or not started
+        :param failure: status message to display when the milling could not start
+        """
+        if self._mill_tmp_dir:
+            shutil.rmtree(self._mill_tmp_dir, ignore_errors=True)
+            self._mill_tmp_dir = None
         self._panel.btn_slm_milling_cancel.Hide()
         self._panel.btn_slm_run_milling.Enable()
         self._main_data_model.is_acquiring.value = False
         self.allow_milling_pattern_move = True
 
         if future is None:
-            status = "Fibucial milling cancelled"
+            status = failure or "Fibucial milling cancelled"
         else:
             try:
                 future.result()
