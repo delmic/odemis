@@ -36,6 +36,7 @@ import odemis.gui.cont.views as viewcont
 import odemis.gui.model as guimod
 from odemis import dataio, model
 from odemis.acq import acqmng, path, stitching, stream
+from odemis.acq.move import Posture
 from odemis.acq.stitching import (REGISTER_IDENTITY, WEAVER_MEAN,
                                   FocusingMethod, acquireOverview,
                                   get_tiled_bboxes, get_stream_based_bbox,
@@ -821,9 +822,19 @@ class OverviewAcquisitionDialog(OverviewAcqDialogBase):
                 self.focus_points_dist_ctrl.Hide()
                 self.focus_points_dist_lbl.Hide()
             else:
-                self.focuser = self._main_data_model.focus
-                self.detector = self._main_data_model.ccd
                 imaging_range = model.MD_POS_ACTIVE_RANGE
+                if self._main_data_model.posture_manager.get_current_posture() == Posture.SLM_IMAGING:
+                    # In SLM posture, the focusing is done with the sample stage (as for the streams' focuser)
+                    self.focuser = self._main_data_model.get_posture_focuser()
+                    self.detector = self._main_data_model.ccd_coincident
+                    # No autofocus in SLM posture, as it would move the sample stage
+                    self.autofocus_chkbox.Hide()
+                    self.autofocus_roi_ckbox.value = False
+                    self.focus_points_dist_ctrl.Hide()
+                    self.focus_points_dist_lbl.Hide()
+                else:
+                    self.focuser = self._main_data_model.focus
+                    self.detector = self._main_data_model.ccd
 
             # Use the stage range, which can be overridden by the MD_POS_ACTIVE_RANGE.
             # Note: this last one might be temporary, until we have a RoA tool provided in the GUI.

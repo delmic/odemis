@@ -896,11 +896,11 @@ class CryoAcquiController(object):
     def _update_overview_acquisition_button(self) -> None:
         """
         Update the overview acquisition button enabled state to reflect the current UI state, based on if an acquisition
-        is already taking place or based on if the current stage posture fm imaging (enabled) or fib-view fm (disabled).
+        is already taking place or based on if the current stage posture is fm imaging or SLM imaging (enabled) or fib-view fm (disabled).
         """
         pm = self._tab_data.main.posture_manager
         posture = pm.get_current_posture()
-        unavailable = posture in (Posture.FIB_VIEW_FM, Posture.SLM_IMAGING)
+        unavailable = posture == Posture.FIB_VIEW_FM
         enabled = not self._tab_data.main.is_acquiring.value and not unavailable
         self._panel.btn_acquire_overview.Enable(enabled)
         # Only show a tooltip when in an unavailable posture. The other option, while acquiring, is quite obvious.
