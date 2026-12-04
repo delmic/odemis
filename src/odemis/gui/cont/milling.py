@@ -31,7 +31,7 @@ import math
 import os
 import shutil
 import tempfile
-from concurrent.futures import CancelledError, Future
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -40,7 +40,9 @@ from shapely import affinity
 from shapely.geometry import Polygon, box
 
 from odemis import model
+from odemis.acq import acqmng
 from odemis.acq.feature import (
+    DEFAULT_MILLING_ALIGNMENT_AREA,
     FEATURE_DEACTIVE,
     CryoFeature,
     MillingAlignmentAreaTooSmallError,
@@ -300,6 +302,8 @@ class FibucialMillingTaskController:
         self._updating_shapes = False
         self._mill_future: Optional[model.ProgressiveFuture] = None
         self._mill_tmp_dir: Optional[str] = None
+        self._sub_future: Optional[Future] = None  # current acquisition or fibsemOS milling future
+        self._mill_cancelled = False
 
         self.cross_pattern = CrossPatternParameters(
             width=2e-6,
@@ -343,7 +347,7 @@ class FibucialMillingTaskController:
             voltage=voltage,
             field_of_view=fov,
             mode="Serial",
-            align=True,
+            align=False,  # a cross doesn't need alignment, and the FIB image can be too small for it
         )
 
     def _create_milling_task_panel(self) -> None:
@@ -547,6 +551,10 @@ class FibucialMillingTaskController:
 
         try:
             self._mill_future = self._start_milling()
+        except ValueError as ex:
+            logging.warning("Cannot start fibucial milling: %s", ex)
+            self._on_milling_done(None, f"Cannot start fibucial milling: {ex}")
+            return
         except Exception:
             logging.exception("Failed to start fibucial milling")
             self._on_milling_done(None, "Fibucial milling failed to start")
@@ -557,18 +565,49 @@ class FibucialMillingTaskController:
     def _start_milling(self) -> Future:
         """
         Start the milling of the cross pattern, using the backend matching the microscope.
-        The Tescan microscope can only mill via fibsemOS, which needs a feature holding the
-        reference FIB image. A temporary feature is created from the current FIB image.
+        The Tescan microscope can only mill via fibsemOS, which needs a feature holding a
+        reference FIB image, to align the beam at the milling current. A new FIB image is
+        acquired (with the settings of the FIB stream) in the background, and used as reference
+        of a temporary feature.
         :returns: the milling future
-        :raises ValueError: if no FIB image is available or the imaging settings are invalid
+        :raises ValueError: if the FIB image would be too small for the alignment
         """
         stage_md = self._main_data_model.stage_bare.getMetadata()
         if stage_md.get(model.MD_CALIB, {}).get("version") != "tescan_1":
             return millmng.run_milling_tasks(tasks=[self.milling_task], fib_stream=self._fib_stream)
 
-        ref_img = self._get_reference_image()
-        if ref_img is None:
-            raise ValueError("No FIB image available as reference for the milling")
+        if self.milling_task.milling.align.value:
+            # Check before the (slow) acquisition that the image will be large enough
+            res, _ = self._fib_stream._computeROISettings(self._fib_stream.roi.value)
+            try:
+                constrain_milling_alignment_area(DEFAULT_MILLING_ALIGNMENT_AREA, (res[1], res[0]))
+            except MillingAlignmentAreaTooSmallError as ex:
+                raise ValueError(f"the FIB image ({res[0]}x{res[1]} px) is too small for the alignment, "
+                                 f"increase the FIB resolution or disable the alignment. {ex}") from ex
+
+        self._mill_tmp_dir = tempfile.mkdtemp(prefix="fibucial_")
+        self._mill_cancelled = False
+        executor = ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(self._acquire_ref_and_mill, self._mill_tmp_dir)
+        executor.shutdown(wait=False)
+        return future
+
+    def _acquire_ref_and_mill(self, path: str) -> None:
+        """
+        Acquire a FIB reference image, and mill the cross via fibsemOS. Runs in a separate thread.
+        :param path: directory where fibsemOS can store the images
+        :raises CancelledError: if the milling was cancelled
+        """
+        self._sub_future = acqmng.acquire([self._fib_stream], self._main_data_model.settings_obs)
+        data, error = self._sub_future.result()
+        if error is not None:
+            raise error
+        if not data:
+            raise ValueError("No FIB image acquired as reference for the milling")
+        if self._mill_cancelled:
+            raise CancelledError()
+
+        ref_img = data[0]
         system_state = capture_system_state()
         validate_system_state(system_state)
 
@@ -577,12 +616,10 @@ class FibucialMillingTaskController:
                               fm_focus_position={})
         feature.reference_image = model.DataArray(ref_img, metadata=ref_img.metadata.copy())
         feature.system_state = system_state
-        feature.milling_alignment_area.value = constrain_milling_alignment_area(
-            feature.milling_alignment_area.value, ref_img.shape)
 
-        self._mill_tmp_dir = tempfile.mkdtemp(prefix="fibucial_")
-        return fibsemos.run_milling_tasks_fibsemos(tasks=[self.milling_task], feature=feature,
-                                                   path=self._mill_tmp_dir)
+        self._sub_future = fibsemos.run_milling_tasks_fibsemos(tasks=[self.milling_task], feature=feature,
+                                                               path=path)
+        self._sub_future.result()
 
     @call_in_wx_main
     def _on_milling_done(self, future: Optional[model.ProgressiveFuture], failure: Optional[str] = None) -> None:
@@ -616,6 +653,9 @@ class FibucialMillingTaskController:
 
     def _cancel_milling(self, _evt: wx.Event) -> None:
         """Cancel an in-progress fibucial milling task."""
+        self._mill_cancelled = True
+        if self._sub_future is not None:
+            self._sub_future.cancel()
         if self._mill_future is not None:
             self._mill_future.cancel()
 
