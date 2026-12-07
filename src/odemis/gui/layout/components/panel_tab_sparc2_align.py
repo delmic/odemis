@@ -546,7 +546,7 @@ class PnlTabSparc2Align(wx.Panel):
             self.btn_link_ebeam_focus_stage.SetMinSize((90, -1))
             self.btn_link_ebeam_focus_stage.SetForegroundColour(self._theme.button_text)
             self.btn_link_ebeam_focus_stage.SetToolTip(
-                "If active, the e-beam focus follows the stage Z movements, "
+                "If active, the e-beam focus follows the stage Z movements done from Odemis, "
                 "so that the e-beam stays in focus (e.g. during auto align)."
             )
             self.btn_link_ebeam_focus_stage.Hide()
