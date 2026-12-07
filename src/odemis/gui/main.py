@@ -357,7 +357,7 @@ class OdemisGUIApp(wx.App):
                                                                        self.main_frame)
 
             # To move the e-beam focus along with the stage Z, when requested by the user
-            if self.main_data.role in ("sparc2") and self.main_data.stage and self.main_data.ebeam_focus:
+            if self.main_data.role in ("sparc2",) and self.main_data.stage and self.main_data.ebeam_focus:
                 self._ebeam_focus_link_controller = EBeamFocusStageLinkController(
                     self.main_data.stage,
                     self.main_data.ebeam_focus,

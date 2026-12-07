@@ -53,6 +53,28 @@ class TestEBeamFocusStageLinkController(unittest.TestCase):
         time.sleep(0.5)
         self.assertAlmostEqual(self.focus.position.value["z"], 5e-3)
 
+    def test_relink(self):
+        """The e-beam focus follows the stage again, after unlinking and linking again"""
+        self.follow.value = True
+        self.follow.value = False
+        self.follow.value = True
+        self.stage.moveRel({"z": 1e-3}).result()
+        time.sleep(0.5)
+        self.assertAlmostEqual(self.focus.position.value["z"], 6e-3)
+
+    def test_focus_move_failure(self):
+        """If the e-beam focus fails to move, it stops following the stage"""
+        self.focus.moveAbs({"z": 19.5e-3}).result()
+        self.follow.value = True
+        self.stage.moveRel({"z": 1e-3}).result()  # Focus would go to 20.5 mm => out of range
+        time.sleep(0.5)
+        self.assertFalse(self.follow.value)
+
+        # The next stage move should not move the focus anymore
+        self.stage.moveRel({"z": -1e-3}).result()
+        time.sleep(0.5)
+        self.assertAlmostEqual(self.focus.position.value["z"], 19.5e-3)
+
 
 if __name__ == "__main__":
     unittest.main()
