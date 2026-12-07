@@ -2213,8 +2213,7 @@ class TUCam(model.DigitalCamera):
         """
         model.DigitalCamera.__init__(self, name, role, **kwargs)
 
-        # initialized early for making terminate() happy in case of failure at init
-        # (.shape is read by terminate(), and must be compatible with the transpose)
+        # initialized early so that the .shape attribute is always valid, even in case of failure at init
         self._shape = (0, 0, 2 ** 16)
         self._dll = None
         self.temp_timer: Optional[util.RepeatingTimer] = None
@@ -2845,3 +2844,48 @@ class DataFlow(model.DataFlow):
             return
 
         comp.stop_generate()
+
+
+class TUCamHub(model.HwComponent):
+    """
+    Component which creates several Tucsen cameras (TUCam) as children, all in the same process.
+    The Tucsen SDK claims the USB interfaces in the first process using it, so several cameras
+    cannot be used from different processes. As Odemis normally runs each component in its own
+    process, all the cameras have to be children of this component to share the same process.
+    """
+
+    def __init__(self, name: str, role: str, children: Optional[Dict[str, dict]] = None,
+                 dependencies: Optional[Dict[str, model.HwComponent]] = None,
+                 daemon: Optional[Any] = None, **kwargs) -> None:
+        """
+        :param name: user-friendly name of the component
+        :param role: machine-friendly name of the component
+        :param children: internal role -> init arguments of a TUCam. Each child must
+        select its camera with the "device" argument (serial number).
+        :param dependencies: not used
+        :param daemon: the Pyro daemon, passed to the children
+        :raises ValueError: if no child is provided
+        :raises model.HwError: if one of the cameras cannot be opened
+        """
+        if not children:
+            raise ValueError("TUCamHub needs at least one child camera")
+        super().__init__(name, role, daemon=daemon, **kwargs)
+
+        self._cameras: Dict[str, TUCam] = {}
+        try:
+            for internal_role, ckwargs in children.items():
+                cam = TUCam(parent=self, daemon=daemon, **ckwargs)
+                self._cameras[internal_role] = cam
+                self.children.value.add(cam)
+        except Exception:
+            self.terminate()
+            raise
+
+    def terminate(self) -> None:
+        """
+        Terminate all the child cameras, and release the SDK.
+        """
+        for cam in self._cameras.values():
+            cam.terminate()
+        self._cameras = {}
+        super().terminate()
