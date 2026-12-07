@@ -1,0 +1,100 @@
+# Blocks merging until the CE/CRA checklist in the PR description is answered,
+# and until a ce-reviewer approves any PR with a "Yes".
+# Make the "ce-checklist" job a REQUIRED status check.
+name: ce-checklist
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  ce-checklist:
+    runs-on: ubuntu-latest
+    steps:
+      # Read the reviewer list from the BASE branch, so a PR cannot add its own author.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: .github/ce-reviewers.txt
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const pull_number = context.payload.pull_request.number;
+
+            // Re-fetch: the event payload may hold an older description.
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
+            const body = pr.body || '';
+
+            // Lines like "- [x] CE-HW: Yes"
+            const re = /^\s*[-*]\s*\[([ xX])\]\s*CE-(HW|SEC|TF):\s*(Yes|No)\b/gm;
+            const QUESTIONS = { HW: 'Hardware & safety', SEC: 'Security', TF: 'Technical File / Intended Use' };
+            const seen = { HW: 0, SEC: 0, TF: 0 };
+            const ticked = { HW: [], SEC: [], TF: [] };
+            let m;
+            while ((m = re.exec(body)) !== null) {
+              seen[m[2]]++;
+              if (m[1] !== ' ') ticked[m[2]].push(m[3]);
+            }
+
+            const errors = [];
+            for (const q of Object.keys(QUESTIONS)) {
+              if (seen[q] < 2) {
+                errors.push(`${QUESTIONS[q]}: CE-${q} Yes/No lines are missing. Restore the checklist from the PR template.`);
+              } else if (ticked[q].length !== 1) {
+                errors.push(`${QUESTIONS[q]}: tick exactly one of "CE-${q}: Yes" or "CE-${q}: No".`);
+              }
+            }
+            if (errors.length) {
+              core.setFailed('CE checklist incomplete:\n- ' + errors.join('\n- '));
+              return;
+            }
+
+            const yes = Object.keys(QUESTIONS).filter(q => ticked[q][0] === 'Yes');
+            await core.summary
+              .addHeading('CE / CRA checklist')
+              .addTable([
+                [{ data: 'Question', header: true }, { data: 'Answer', header: true }],
+                ...Object.keys(QUESTIONS).map(q => [QUESTIONS[q], ticked[q][0]]),
+              ])
+              .write();
+
+            if (yes.length === 0) {
+              core.info('All questions answered "No". No CE sign-off needed.');
+              return;
+            }
+
+            // Any "Yes": require a current approval from a reviewer who is not the author.
+            const reviewers = fs.readFileSync('.github/ce-reviewers.txt', 'utf8')
+              .split('\n')
+              .map(l => l.replace(/#.*/, '').trim().toLowerCase())
+              .filter(Boolean);
+            const author = pr.user.login.toLowerCase();
+
+            const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number });
+            const latest = {}; // latest non-comment review per user (reviews come oldest first)
+            for (const r of reviews) {
+              if (r.state === 'COMMENTED') continue;
+              latest[r.user.login.toLowerCase()] = r.state;
+            }
+            const approvedBy = Object.entries(latest)
+              .filter(([login, state]) => state === 'APPROVED' && login !== author && reviewers.includes(login))
+              .map(([login]) => login);
+
+            if (approvedBy.length === 0) {
+              core.setFailed(
+                `CE impact declared (${yes.map(q => QUESTIONS[q]).join(', ')}). ` +
+                `Merging needs an approval from a CE reviewer other than the author: ${reviewers.join(', ')}.`
+              );
+              return;
+            }
+            core.info(`CE sign-off by: ${approvedBy.join(', ')}`);
