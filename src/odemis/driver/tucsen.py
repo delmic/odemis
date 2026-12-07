@@ -824,8 +824,6 @@ BUFFER_CALLBACK  = CFUNCTYPE(c_void_p)
 CONTEXT_CALLBACK = CFUNCTYPE(c_void_p)
 
 SDK_INIT_TIMEOUT_MS = 5000  # cameras can take a few seconds to be detected after power on
-FIND_CAMERA_RETRIES = 5  # number of attempts to find a camera
-FIND_CAMERA_RETRY_DELAY = 2  # s
 
 # The SDK is global to the process: it must be initialized once, and uninitialized
 # only when the last camera is released.
@@ -1266,24 +1264,6 @@ class TUCamDLL:
             if _sdk_users == 0:
                 self.TUCAM_Api_Uninit()
 
-    def _refresh_cameras(self) -> bool:
-        """
-        Re-enumerate the cameras (to detect cameras which were slow to appear). Only possible
-        if no other camera uses the SDK.
-        :return: True if the enumeration was refreshed.
-        """
-        global _sdk_nr_cameras
-        with _sdk_lock:
-            if _sdk_users != 1 or not self._sdk_acquired:
-                return False
-            try:
-                self.TUCAM_Api_Uninit()
-            except Exception as ex:
-                logging.debug("Ignoring Api_Uninit() failure: %s", ex)
-            self._init_sdk()
-            _sdk_nr_cameras = self._nrCameras
-            return True
-
     @staticmethod
     def _errcheck(result, func, args):
         """
@@ -1527,24 +1507,6 @@ class TUCamDLL:
             logging.debug("Open camera succeeded, Idx=%d" % idx)
 
     def find_camera(self, sn: Optional[str] = None) -> None:
-        """
-        Same as _find_camera_once(), but retries a few times (re-enumerating the cameras if
-        possible), as a camera can take several seconds to be detected after being powered on.
-        :raises TUCamError: if no matching camera could be opened.
-        """
-        for i in range(FIND_CAMERA_RETRIES):
-            try:
-                self._find_camera_once(sn)
-                return
-            except TUCamError as ex:
-                if i == FIND_CAMERA_RETRIES - 1:
-                    raise
-                logging.info("Failed to find Tucsen camera %s (attempt %d/%d): %s",
-                             sn, i + 1, FIND_CAMERA_RETRIES, ex)
-                time.sleep(FIND_CAMERA_RETRY_DELAY)
-                self._refresh_cameras()
-
-    def _find_camera_once(self, sn: Optional[str] = None) -> None:
         """
         Open the camera with the given serial number. The cameras are opened one at a time
         to read their serial number, and the non-matching ones are closed immediately.
