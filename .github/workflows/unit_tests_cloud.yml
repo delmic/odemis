@@ -22,25 +22,42 @@ jobs:
       run: echo 'Acquire::Retries "5"; Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80-retries
 
     - name: Install Odemis dependencies
-      # Retry the whole step, as network issues (PPA, mirrors) sometimes cause temporary failures
-      uses: nick-fields/retry@v3
-      with:
-        timeout_minutes: 20
-        max_attempts: 3
-        retry_wait_seconds: 30
-        command: |
-          set -e
-          sudo add-apt-repository -y ppa:delmic-soft/odemis
-          sudo apt-get -y update --error-on=any
+      id: deps
+      # Retry the whole installation, as network issues (PPA, mirrors) sometimes cause temporary
+      # failures or very slow downloads. Each attempt is time-limited by "timeout", run as root
+      # via sudo, so that it can stop apt (which runs as root). Note: do not use an action such as
+      # nick-fields/retry for this, as on timeout it tries to kill the root processes,
+      # fails with EPERM, and crashes instead of retrying.
+      timeout-minutes: 75
+      run: |
+        for attempt in 1 2 3; do
+          echo "::group::Attempt $attempt"
+          # In case a previous attempt was interrupted while dpkg was running
+          sudo dpkg --configure -a || true
+          if sudo timeout --kill-after=1m 20m bash -ec '
+            add-apt-repository -y ppa:delmic-soft/odemis
+            apt-get -y update --error-on=any
 
-          sudo apt-get -y install python3-pil python3-yaml python3-serial python3-zmq \
-          python3-scipy python3-decorator \
-          python3-libtiff python3-comedilib python3-h5py libtiff5-dev python3-packaging \
-          python3-pkg-resources python3-netifaces python3-cairo python3-numpy python3-scipy \
-          python3-decorator python3-xdg python3-suds python3-matplotlib python3-opencv \
-          python3-wxgtk4.0 python3-serial python3-evdev python3-notify2 python3-psutil \
-          graphicsmagick cgroup-tools authbind python3-setuptools cython3 python3-pyro4-delmic \
-          python3-shapely python3-boto3
+            apt-get -y install python3-pil python3-yaml python3-serial python3-zmq \
+            python3-scipy python3-decorator \
+            python3-libtiff python3-comedilib python3-h5py libtiff5-dev python3-packaging \
+            python3-pkg-resources python3-netifaces python3-cairo python3-numpy python3-scipy \
+            python3-decorator python3-xdg python3-suds python3-matplotlib python3-opencv \
+            python3-wxgtk4.0 python3-serial python3-evdev python3-notify2 python3-psutil \
+            graphicsmagick cgroup-tools authbind python3-setuptools cython3 python3-pyro4-delmic \
+            python3-shapely python3-boto3
+          '; then
+            echo "::endgroup::"
+            exit 0
+          else
+            status=$?
+          fi
+          echo "::endgroup::"
+          echo "::warning::Installation attempt $attempt failed (exit code $status, 124 = timeout)"
+          sleep 30
+        done
+        echo "::error::Failed to install the dependencies after 3 attempts"
+        exit 1
 
     - name: Prepare Odemis build
       run: |
@@ -55,112 +72,113 @@ jobs:
         python3 -m unittest discover -s src/odemis/dataio/test -p "*_test.py" --verbose
 
     - name: Run tests from odemis.acq.drift
-      # Run this step if the previous step passed or failed, but not if it was canceled.
-      # continue-on-error prevents the pipeline from failing, with this `if` the pipeline
-      # still reports a fail, and the next steps are also executed.
-      if: ${{ !cancelled() }}
+      # Run this step if the previous step passed or failed, but not if it was canceled,
+      # nor if the dependencies failed to install.
+      # Unlike "continue-on-error: true", which would hide the failure, this `if` still lets
+      # the pipeline report the failure, while the next test steps are also executed.
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest discover -s src/odemis/acq/drift/test -p "*_test.py" --verbose
 
     - name: Run tests from odemis.util.conversion
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/conversion_test.py --verbose
 
     - name: Run tests from odemis.util.dataio
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/dataio_test.py --verbose
 
     - name: Run tests from odemis.util.filename
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/filename_test.py --verbose
 
     - name: Run tests from odemis.util.fluo
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/fluo_test.py --verbose
 
     - name: Run tests from odemis.util.focus
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/focus_test.py --verbose
 
     - name: Run tests from odemis.util.graph
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/graph_test.py --verbose
 
     - name: Run tests from odemis.util.img
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/img_test.py --verbose
     
     - name: Run tests from odemis.util.interpolation
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/interpolation_test.py --verbose
 
     - name: Run tests from odemis.util.linalg
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/linalg_test.py --verbose
 
     - name: Run tests from odemis.util.peak_local_max
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/peak_local_max_test.py --verbose
 
     - name: Run tests from odemis.util.peak
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/peak_test.py --verbose
 
     - name: Run tests from odemis.util.registration
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/registration_test.py --verbose
 
     - name: Run tests from odemis.util.spectrum
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/spectrum_test.py --verbose
 
     - name: Run tests from odemis.util.transform
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/transform_test.py --verbose
 
     - name: Run tests from odemis.util.units
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/units_test.py --verbose
 
     - name: Run tests from odemis.util.__init__.py
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/util_test.py --verbose
 
     - name: Run tests from odemis.acq.stitching except tiled_acq
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/acq/stitching/test/registrar_test.py --verbose
@@ -169,19 +187,19 @@ jobs:
         python3 -m unittest src.odemis.acq.stitching.test.tiledacq_test.TiledAcquisitionTaskTestCase --verbose
 
     - name: Run tests from odemis.acq.calibration
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/acq/test/calibration_test.py --verbose
 
     - name: Run tests from odemis.acq.feature
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/acq/test/feature_test.py --verbose
 
     - name: Run tests from odemis.acq.milling
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
           export PYTHONPATH="$PWD/src:$PYTHONPATH"
           python3 -m unittest src/odemis/acq/milling/test/patterns_test.py --verbose
@@ -190,19 +208,19 @@ jobs:
     # Note: some tests rely on simple backends like TestMeteorTFS1Move or TestMeteorZeiss1Move,
     # however, they are very long (>10 min) and sometimes block at the end.
     - name: Run tests from odemis.acq.move (which do not require backend)
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
           export PYTHONPATH="$PWD/src:$PYTHONPATH"
           python3 -m unittest --verbose src.odemis.acq.test.move_util_test.TestMoveUtil
 
     - name: Run tests from odemis.acq.leech
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/acq/test/leech_test.py --verbose
 
     - name: Run tests from odemis.gui.conf
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src.odemis.gui.conf.test.conf_test.AcquisitionConfigTest --verbose
@@ -214,67 +232,67 @@ jobs:
         # python3 -m unittest src.odemis.gui.conf.test.conf_test.GeneralConfigTest.test_default --verbose
 
     - name: Run tests from odemis.gui.util.conversion
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/gui/util/test/conversion_test.py --verbose
 
     - name: Run tests from odemis.gui.win
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/gui/win/test/acquisition_test.py --verbose
 
     - name: Run tests from odemis.gui.cont.stream_bar (stream cleanup)
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/gui/test/cryo_stream_cleanup_test.py --verbose
 
     - name: Run tests from odemis.gui.cont.cryo_project
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/gui/cont/test/cryo_project_test.py --verbose
 
     - name: Run tests from odemis.gui.cont.tabs.stream_load_mixin
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/gui/cont/tabs/test/stream_load_mixin_test.py --verbose
 
     - name: Run mocked tests from odemis.acq.fastem
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src.odemis.acq.test.fastem_test.TestFastEMAcquisitionTaskMock --verbose
 
     - name: Run tests for static Streams
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest odemis.acq.stream.test.stream_static_test --verbose
 
     - name: Run tests from odemis.util.raster
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/raster_test.py --verbose
 
     - name: Run tests from odemis.util.mock
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/mock_test.py --verbose
 
     - name: Run tests from odemis.util.spot
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/util/test/spot_test.py --verbose
 
     - name: Run tests from odemis.model
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
         python3 -m unittest src/odemis/model/test/components_test.py --verbose
@@ -284,7 +302,7 @@ jobs:
         python3 -m unittest src/odemis/model/test/vattributes_test.py --verbose
 
     - name: Run tests from odemis.acq.align
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       timeout-minutes: 10
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
@@ -295,7 +313,7 @@ jobs:
         python3 -m unittest src/odemis/acq/align/test/transform_test.py --verbose
 
     - name: Run tests from odemis.odemisd.mdupdater_test
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       timeout-minutes: 10
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
@@ -303,7 +321,7 @@ jobs:
         python3 -m unittest src/odemis/odemisd/test/mdupdater_test.py --verbose
 
     - name: Run additional tests from odemis.util.modelgen_test
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       timeout-minutes: 10
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
@@ -311,7 +329,7 @@ jobs:
         python3 -m unittest src/odemis/odemisd/test/modelgen_test.py --verbose
 
     - name: Run additional tests from odemis.util.angleres_test
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       timeout-minutes: 10
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
@@ -319,7 +337,7 @@ jobs:
         python3 -m unittest src/odemis/util/test/angleres_test.py --verbose
 
     - name: Run additional tests from odemis.util.synthetic_test
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       timeout-minutes: 10
       run: |
         export PYTHONPATH="$PWD/src:$PYTHONPATH"
