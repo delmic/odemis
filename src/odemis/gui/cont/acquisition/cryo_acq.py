@@ -298,7 +298,8 @@ class CryoAcquiController(object):
         displayed in the currently focused view.
         :returns: the streams to acquire
         """
-        acq_streams = list(self._acquiStreams.value)
+        # Ignore the streams of the other posture (eg, FM streams while in SLM posture)
+        acq_streams = [s for s in self._acquiStreams.value if self._is_stream_for_posture(s)]
         if only_in_focused_view:
             view = self._tab_data.focussedView.value
             acq_streams = [s for s in acq_streams if view.is_compatible(s.__class__)]
@@ -467,7 +468,7 @@ class CryoAcquiController(object):
         filename = self._filename.value
         stage = self._tab_data.main.stage_bare
         focus = self._tab_data.main.get_posture_focuser()
-        acq_streams = self._acquiStreams.value
+        acq_streams = self._get_acqui_streams()
         features = self._get_selected_features()
         acq_time = self._get_acq_time()
 
@@ -703,6 +704,9 @@ class CryoAcquiController(object):
         """
         self._on_streams_change(self._tab_data.streams.value)
         self._update_autofocus_chkbox()
+        # The z-levels depend on the z-stack focuser of the streams (different in SLM posture)
+        self._on_zstack()
+        self._update_acquisition_time()
 
     @call_in_wx_main
     def _update_autofocus_chkbox(self) -> None:
@@ -926,7 +930,7 @@ class CryoAcquiController(object):
 
         try:
             # Each stream moves along its own z-stack focuser (eg, the SLM focus in SLM posture)
-            streams = [s for s in self._acquiStreams.value
+            streams = [s for s in self._get_acqui_streams()
                        if isinstance(s, (FluoStream, BrightfieldStream))]
             zrange = (self._tab_data.zMin.value, self._tab_data.zMax.value)
             levels = {s: generate_zlevels(s.zstack_focuser, zrange, self._tab_data.zStep.value)
