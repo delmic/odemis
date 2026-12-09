@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 
 """
-@author: Rinze de Laat
+@author: Rinze de Laat, Alexéy Ilyushkin
 
-Copyright © 2012 Rinze de Laat, Delmic
+Copyright © 2012-2026 Rinze de Laat, Alexéy Ilyushkin, Delmic
 
 This file is part of Odemis.
 
@@ -23,6 +23,8 @@ Odemis. If not, see http://www.gnu.org/licenses/.
 # ===============================================================================
 # Test module for Odemis' gui.comp.text module
 # ===============================================================================
+import contextlib
+import io
 import locale
 import unittest
 
@@ -208,6 +210,18 @@ class NumberTextCtrlTestCase(test.GuiTestCase):
         test.gui_loop(0.1)
         self.assertEqual(ctrl.GetValue(), 44)
         self.assertEqual(ctrl.get_value_str(), "44 px")
+
+    def test_destroy_with_pending_selection(self):
+        """Skip queued selection updates after a numeric control is destroyed."""
+        ctrl = UnitFloatCtrl(self.panel, value=1.0, unit='m')
+        ctrl.on_focus(wx.FocusEvent(wx.wxEVT_SET_FOCUS))
+        ctrl.on_kill_focus(wx.FocusEvent(wx.wxEVT_KILL_FOCUS))
+        ctrl.on_text_enter(wx.CommandEvent(wx.wxEVT_TEXT_ENTER))
+        ctrl.Destroy()
+        self.assertFalse(ctrl)
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            test.gui_loop()
+        self.assertEqual(errors.getvalue(), "")
 
     def test_unit_float_txt_ctrl(self):
 
