@@ -2084,6 +2084,8 @@ class CryoStreamsController(SecomStreamsController):
         when posture changes.
         """
         super().__init__(*args, **kwargs)
+        # Streams temporarily removed from a live view because they don't match the posture
+        self._hidden_fluo_streams = {}
         posture_va = self._main_data_model.posture_manager.current_posture
         posture_va.subscribe(self._on_posture_change, init=True)
 
@@ -2194,9 +2196,32 @@ class CryoStreamsController(SecomStreamsController):
 
         :param _posture: the new value of the changed VA (unused, the state is read again)
         """
+        self._update_live_view_fluo_streams()
         view = self._tab_data_model.focussedView.value
         self._onView(view)
         self._update_add_stream_tooltip()
+
+    def _update_live_view_fluo_streams(self) -> None:
+        """
+        Keep only the fluorescence streams matching the current posture in the live views,
+        so that the last image of an FM stream is not displayed in SLM posture, and
+        vice versa. Streams of the other kind are put back when their posture is active again.
+        """
+        is_slm_posture = self._is_slm_posture()
+        for view in self._tab_data_model.views.value:
+            if not view.is_compatible(acqstream.FluoStream):
+                continue
+            hidden = self._hidden_fluo_streams.setdefault(view, [])
+            for s in view.getStreams():
+                if isinstance(s, acqstream.FluoStream) and self._is_slm_stream(s) != is_slm_posture:
+                    view.removeStream(s)
+                    hidden.append(s)
+            for s in list(hidden):
+                if s not in self._tab_data_model.streams.value:  # stream was deleted meanwhile
+                    hidden.remove(s)
+                elif self._is_slm_stream(s) == is_slm_posture:
+                    hidden.remove(s)
+                    view.addStream(s)
 
     def _update_add_stream_tooltip(self) -> None:
         """
