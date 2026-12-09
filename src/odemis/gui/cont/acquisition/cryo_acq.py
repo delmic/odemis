@@ -708,7 +708,8 @@ class CryoAcquiController(object):
     def _update_autofocus_chkbox(self) -> None:
         """
         Enable or disable the autofocus checkbox of the acquire features, depending on the
-        features, the acquisition state and the posture. It is not available in SLM posture.
+        features, the acquisition state and the posture. It is hidden in SLM posture, and otherwise
+        only shown in advanced mode.
         """
         if self.acqui_mode is not guimod.AcquiMode.FLM:
             return
@@ -717,13 +718,17 @@ class CryoAcquiController(object):
         if self._tab_data.main.posture_manager.get_current_posture() == Posture.SLM_IMAGING:
             chk.SetValue(False)
             chk.Disable()
-            chk.SetToolTip("Autofocus before acquiring at features is not available in SLM posture.")
+            chk.Hide()
         elif not self._tab_data.main.features.value:
             chk.Disable()
             chk.SetToolTip("Acquire features is disabled because no features are selected.")
         else:
             chk.Enable(not self._tab_data.main.is_acquiring.value)
             chk.SetToolTip("Automatically focus at each feature before acquiring.")
+
+        if self._tab_data.main.posture_manager.get_current_posture() != Posture.SLM_IMAGING:
+            chk.Show(ODEMIS_ADVANCED_FLAG)
+        chk.GetParent().Layout()
 
     @call_in_wx_main
     def _on_streams_change(self, streams):
