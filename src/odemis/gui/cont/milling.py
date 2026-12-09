@@ -594,6 +594,10 @@ class FibucialMillingTaskController:
         :param path: directory where fibsemOS can store the images
         :raises CancelledError: if the milling was cancelled
         """
+        # TODO: test on the hardware, with "Align at milling current" checked, that the alignment area
+        # (feature.milling_alignment_area, on the right of the image by default) doesn't overlap the cross
+        # (with its current size and position), and that the cross is milled at the location where it is
+        # drawn on the FIB stream (no shift after the imaging -> milling current change).
         self._sub_future = acqmng.acquire([self._fib_stream], self._main_data_model.settings_obs)
         data, error = self._sub_future.result()
         if error is not None:
