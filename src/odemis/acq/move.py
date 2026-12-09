@@ -2396,6 +2396,7 @@ class MeteorZeiss1PostureManager(MeteorPostureManager):
 
 # Extra Z margin, to be certain no intermediary move can cause a collision during posture switch
 TESCAN_SAFETY_Z_MARGIN = 7e-3  # m
+SLM_GRID_SWITCH_RETRACT = 3e-3  # m, how much the SLM objective is retracted when switching grid
 
 
 class MeteorTescan1PostureManager(MeteorPostureManager):
@@ -3067,6 +3068,15 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
                 if not isNearPosition(pos_rotation, target_rotation, {'rx', 'rz'}):
                     raise ValueError(f"Unexpected change of stage rotation/tilt when moving to grid "
                                      f"position: {pos_rotation} vs {target_rotation}. Aborting move.")
+                if current_posture == Posture.SLM_IMAGING:
+                    # Retract the SLM objective a bit for safety. It's not re-engaged: the user
+                    # can refocus it, via the rough alignment.
+                    z_slm = self._slm_focus.position.value["z"]
+                    z_min = self._slm_focus.axes["z"].range[0]
+                    z_retracted = max(z_min, z_slm - SLM_GRID_SWITCH_RETRACT)
+                    logging.info("Retracting SLM objective from %s m to %s m before switching grid",
+                                 z_slm, z_retracted)
+                    sub_moves.append((self._slm_focus, {"z": z_retracted}))
                 sub_moves.append((self.stage, filter_dict({'x'}, target_position)))
                 sub_moves.append((self.stage, filter_dict({'y', 'z'}, target_position)))
 
@@ -3139,7 +3149,7 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
 
             # Handle shutter when transitioning to MILLING, SEM imaging and TRENCHING positions, coming from FM.
             # We rely on Tescan's automatic shutter control, that acts when the imaging mode changes.
-            if target_posture in [Posture.MILLING, Posture.SEM_IMAGING, Posture.TRENCHING] and current_posture == Posture.FM_IMAGING and self.shutter is not None:
+            if target_posture in [Posture.MILLING, Posture.SEM_IMAGING, Posture.TRENCHING, Posture.SLM_IMAGING] and current_posture == Posture.FM_IMAGING and self.shutter is not None:
                 if self.shutter.value is False:
                     logging.info("Setting shutter to automatic for transition from FM imaging")
                     self.shutter.value = None  # None = automatic
