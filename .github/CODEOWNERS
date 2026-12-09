@@ -1,0 +1,8 @@
+# CODEOWNERS: every change to .github/ needs approval from one of the code owners.
+#
+# - Either owner can approve; the PR author cannot approve their own PR.
+# - Owners need Write access to this repo, or GitHub ignores them.
+# - Enforced only when the ruleset has "Require review from Code Owners" turned on.
+# - The LAST matching line wins: if you add path-specific rules later, put them below this line.
+
+/.github/    @tepals @pieleric

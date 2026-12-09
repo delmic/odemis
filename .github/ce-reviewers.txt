@@ -1,0 +1,4 @@
+# GitHub logins allowed to give CE sign-off on PRs that declare a CE impact.
+# One per line. Changes to this file require code-owner approval (see CODEOWNERS).
+tepals
+pieleric
