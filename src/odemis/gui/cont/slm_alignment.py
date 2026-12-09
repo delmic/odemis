@@ -185,7 +185,10 @@ class SLMAlignmentController:
         fib_center = self._fib_stream.image.value.metadata.get(model.MD_POS)
         fm_offset = (fm_click_phys[0] - fm_center[0], fm_click_phys[1] - fm_center[1])
         # Only Y is affected by tilt projection; keep X unchanged.
-        fib_offset = (fm_offset[0], fm_offset[1] / cos_angle)
+        # TODO: the following shift in Y axis is not tested. During testing, the y had more than the
+        # desired compensation when fib_offset[1] = fm_offset[1] / cos_angle. Due to which, I suppose
+        # cos should be multiplied instead of applying division.
+        fib_offset = (fm_offset[0], fm_offset[1] * cos_angle)
 
         # fib_offset is a *relative* displacement expressed in the (possibly rotated)
         # on-screen image coordinate system. Delegate to driver.shiftBy(),
