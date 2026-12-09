@@ -16,7 +16,6 @@
   milling:
     current: 60.0e-09
     voltage: 30000.0
-    field_of_view: 960.0e-06
     mode: 'Serial'
     channel: 'ion'
   patterns:
@@ -37,7 +36,6 @@
   milling:
     current: 1.0e-9
     voltage: 30000.0
-    field_of_view: 8e-05
     mode: 'Serial'
     channel: 'ion'
   patterns:
@@ -59,7 +57,6 @@
   milling:
     current: 60.0e-12
     voltage: 30000.0
-    field_of_view: 8e-05
     mode: 'Serial'
     channel: 'ion'
   patterns:
@@ -80,7 +77,6 @@
   milling:
     current: 0.3e-9
     voltage: 30000.0
-    field_of_view: 8e-05
     mode: 'Serial'
     channel: 'ion'
   patterns:
@@ -103,7 +99,6 @@
   milling:
     current: 1.0e-9
     voltage: 30000.0
-    field_of_view: 8e-05
     mode: 'Serial'
     channel: 'ion'
   patterns:
@@ -122,7 +117,6 @@
   milling:
     current: 1.0e-9
     voltage: 30000.0
-    field_of_view: 8e-05
     mode: 'Serial'
     channel: 'ion'
   patterns:
@@ -141,7 +135,6 @@
   milling:
     current: 0.2e-9
     voltage: 30000.0
-    field_of_view: 8e-05
     mode: 'Serial'
     channel: 'ion'
   patterns:
@@ -160,7 +153,6 @@
   milling:
     current: 60.0e-12
     voltage: 30000.0
-    field_of_view: 8e-05
     mode: 'Serial'
     channel: 'ion'
   patterns:
@@ -179,7 +171,6 @@
   milling:
     current: 60.0e-12
     voltage: 30000.0
-    field_of_view: 8e-05
     mode: 'Serial'
     channel: 'ion'
   patterns:

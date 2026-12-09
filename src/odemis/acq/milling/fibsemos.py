@@ -41,7 +41,6 @@ from odemis.acq.feature import (
 )
 from odemis.acq.milling.patterns import (
     CompositeRectanglePatternParameters,
-    CorrelationPatternParameters,
     MicroexpansionPatternParameters,
     MillingPatternParameters,
     RectanglePatternParameters,
@@ -105,7 +104,6 @@ except ImportError as e:
         """Keep cancellation handling importable when fibsemOS is unavailable."""
 
 _persistent_millmng: Optional["FibsemOSMillingTaskManager"] = None
-_MILLING_FOV_MARGIN = 0.01
 
 
 def _convert_reference_image(image: model.DataArray, system_state: dict) -> 'FibsemImage':
@@ -449,7 +447,7 @@ def _format_preset(voltage: float, current: float) -> str:
     return f"{voltage_str}; {current_str}"
 
 
-def convert_milling_settings(s: MillingSettings) -> 'FibsemMillingSettings':
+def convert_milling_settings(s: MillingSettings, field_of_view: float) -> 'FibsemMillingSettings':
     """Convert Odemis milling settings to fibsemOS milling settings.
 
     Both milling_current/milling_voltage and preset are populated because
@@ -457,12 +455,16 @@ def convert_milling_settings(s: MillingSettings) -> 'FibsemMillingSettings':
     milling_current and milling_voltage are used by the TFS backend, while
     preset (a human-readable string such as "30 keV; 150 pA") is used by the
     Tescan backend.
+
+    :param s: Settings for the milling task.
+    :param field_of_view: Field width from the feature's full reference image.
+    :returns: Settings for the selected fibsemOS backend.
     """
     return FibsemMillingSettings(
         milling_current=s.current.value,
         milling_voltage=s.voltage.value,
         patterning_mode=s.mode.value,
-        hfw=s.field_of_view.value,
+        hfw=field_of_view,
         preset=_format_preset(s.voltage.value, s.current.value)
     )
 
@@ -470,19 +472,21 @@ def convert_milling_settings(s: MillingSettings) -> 'FibsemMillingSettings':
 # task converter
 def convert_task_to_milling_stage(
         task: MillingTaskSettings,
+        field_of_view: float,
         alignment_area: Tuple[float, float, float, float] = DEFAULT_MILLING_ALIGNMENT_AREA) -> 'FibsemMillingStage':
     """Convert a single Odemis milling task to a fibsemOS milling stage.
 
     :param task: Task supplying the name, milling settings, and first pattern
         to convert.
+    :param field_of_view: Field width shared by all tasks for the feature.
     :param alignment_area: Normalized (left, top, right, bottom) coordinates
         in the saved FIB reference image, with values between 0 and 1.
         Defaults to DEFAULT_MILLING_ALIGNMENT_AREA. Width and height are
         derived from these coordinates for the fibsemOS rectangle.
-    :return: Milling stage for the task's first pattern, with its alignment
+    :returns: Milling stage for the task's first pattern, with its alignment
         enabled according to the task's milling settings.
     """
-    s = convert_milling_settings(task.milling)
+    s = convert_milling_settings(task.milling, field_of_view)
     p = convert_pattern_to_fibsemos(task.patterns[0])
     left, top, right, bottom = alignment_area
     a = MillingAlignment(
@@ -505,33 +509,20 @@ def convert_task_to_milling_stage(
 
 def _convert_composite_pattern_to_milling_stage(
         task: MillingTaskSettings, pattern: CompositeRectanglePatternParameters, name: str,
+        field_of_view: float,
         alignment_area: Tuple[float, float, float, float]) -> 'FibsemMillingStage':
     """Convert a composite rectangle pattern into one fibsemOS milling stage.
 
     :param task: Task supplying the shared milling and alignment settings.
     :param pattern: Composite pattern whose generated rectangles belong to the stage.
     :param name: Milling stage name.
+    :param field_of_view: Field width shared by all tasks for the feature.
     :param alignment_area: Normalized (left, top, right, bottom) reference-image coordinates.
-    :return: One stage that draws and mills every generated rectangle together.
+    :returns: One stage that draws and mills every generated rectangle together.
     """
     rectangles = [_convert_rectangle_pattern(rectangle)
                   for rectangle in pattern.generate()]
-    milling = convert_milling_settings(task.milling)
-    if isinstance(pattern, CorrelationPatternParameters):
-        center_x, center_y = pattern.center.value
-        required_fov = 2 * max(
-            abs(center_x) + pattern.width.value / 2,
-            abs(center_y) + pattern.height.value / 2,
-        )
-        minimum_fov = required_fov * (1 + _MILLING_FOV_MARGIN)
-        maximum_fov = task.milling.field_of_view.range[1]
-        if minimum_fov > maximum_fov:
-            raise ValueError(
-                f"Correlation pattern requires a {minimum_fov:g} m milling field including its safety margin, "
-                f"which does not fit inside the maximum {maximum_fov:g} m field of view."
-            )
-        if minimum_fov >= milling.hfw:
-            milling.hfw = maximum_fov
+    milling = convert_milling_settings(task.milling, field_of_view)
     left, top, right, bottom = alignment_area
     alignment = MillingAlignment(
         enabled=task.milling.align.value,
@@ -547,6 +538,7 @@ def _convert_composite_pattern_to_milling_stage(
 
 def convert_milling_tasks_to_milling_stages(
         milling_tasks: List[MillingTaskSettings],
+        reference_image: model.DataArray,
         alignment_area: Tuple[float, float, float, float] = DEFAULT_MILLING_ALIGNMENT_AREA) -> List['FibsemMillingStage']:
     """Convert tasks to fibsemOS milling stages.
 
@@ -555,12 +547,14 @@ def convert_milling_tasks_to_milling_stages(
 
     :param milling_tasks: Tasks to convert in order. Tasks whose selected
         attribute is False are skipped.
+    :param reference_image: Full saved FIB image defining the field for every task.
     :param alignment_area: Normalized (left, top, right, bottom) coordinates
         in the saved FIB reference image, with values between 0 and 1.
         Defaults to DEFAULT_MILLING_ALIGNMENT_AREA and applies to every stage.
-    :return: Stages in task and pattern order, or an empty list when no
+    :returns: Stages in task and pattern order, or an empty list when no
         selected tasks contain patterns.
     """
+    field_of_view = reference_image.shape[-1] * reference_image.metadata[model.MD_PIXEL_SIZE][0]
     milling_stages = []
 
     for task in milling_tasks:
@@ -571,12 +565,12 @@ def convert_milling_tasks_to_milling_stages(
             if isinstance(pattern, CompositeRectanglePatternParameters):
                 milling_stages.append(
                     _convert_composite_pattern_to_milling_stage(
-                        task, pattern, name, alignment_area))
+                        task, pattern, name, field_of_view, alignment_area))
             else:
                 stage_task = MillingTaskSettings(
                     milling=task.milling, patterns=[pattern], name=name)
                 milling_stages.append(convert_task_to_milling_stage(
-                    stage_task, alignment_area=alignment_area))
+                    stage_task, field_of_view, alignment_area=alignment_area))
 
     return milling_stages
 
@@ -790,7 +784,8 @@ class FibsemOSMillingTaskManager:
         feature.milling_alignment_area.value = alignment_area
         # Cryo stage and scan rotation are already compensated, so the reference
         # image has MD_ROTATION - MD_ROTATION_COR = 0 and needs no pattern rotation.
-        milling_stages = convert_milling_tasks_to_milling_stages(tasks, alignment_area=alignment_area)
+        milling_stages = convert_milling_tasks_to_milling_stages(
+            tasks, reference_image, alignment_area=alignment_area)
         if not getattr(self.microscope, "supports_milling_alignment", True):
             for stage in milling_stages:
                 stage.alignment.enabled = False
