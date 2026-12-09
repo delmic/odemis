@@ -6,6 +6,9 @@ name: Linting
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -17,7 +20,12 @@ jobs:
 
       - name: Get changed files
         id: changed-files
-        uses: tj-actions/changed-files@v46
+        # Pinned by commit SHA, as tags can be moved (cf. CVE-2025-30066)
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96  # v47.0.6
+        with:
+          # One file per line, unescaped: the list is only passed via env, never inlined in a script
+          separator: "\n"
+          safe_output: false
 
       - name: Setup Python environment
         uses: actions/setup-python@v5
@@ -38,17 +46,20 @@ jobs:
         run: flake8 . --select W291,W292,W293,W391,E999
 
       - name: Run flake8 on changed files
+        env:
+          CHANGED_FILES: ${{ steps.changed-files.outputs.all_changed_files }}
         run: |
-          for changed_file in ${{ steps.changed-files.outputs.all_changed_files }}; do
+          set -euo pipefail
+          while IFS= read -r changed_file; do
             if [[ $changed_file == *.py ]]
             then
               flake8 "$changed_file" --select W291,W292,W293,W391,E999
             fi
-          done
+          done <<< "$CHANGED_FILES"
 
       - name: Install pngcheck
         # Retry, as network issues sometimes cause temporary failures
-        uses: nick-fields/retry@v3
+        uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08  # v3
         with:
           timeout_minutes: 10
           max_attempts: 3
@@ -60,18 +71,20 @@ jobs:
             sudo apt-get install -y pngcheck
 
       - name: Check PNG files have no metadata
+        env:
+          CHANGED_FILES: ${{ steps.changed-files.outputs.all_changed_files }}
         run: |
           set -euo pipefail
           forbidden_chunks_regex='(tEXt|zTXt|iTXt|eXIf|tIME)'
           has_issues=0
-          files='${{ steps.changed-files.outputs.all_changed_files }}'
+          files="$CHANGED_FILES"
           if test -z "$files"
           then
             echo "No files changed; skipping PNG metadata check."
             exit 0
           fi
           printf "Files to consider for PNG check:\n%s\n" "$files"
-          for file in $files
+          while IFS= read -r file
           do
             # Only consider png files
             case "$file" in
@@ -95,7 +108,7 @@ jobs:
             else
               echo "OK: $file has no forbidden metadata chunks"
             fi
-          done
+          done <<< "$files"
           if test "$has_issues" -ne 0
           then
             echo "One or more PNG files contain metadata (tEXt, zTXt, iTXt, eXIf or tIME)."
