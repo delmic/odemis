@@ -45,8 +45,8 @@ from odemis.gui.comp.buttons import (
     BTN_TOGGLE_PROGRESS,
 )
 from odemis.gui.comp.edit_position_metadata import EditMeteorCalibrationDialog
-from odemis.gui.cont.cryo_project import load_project, IMG_IN_FILE_IDS, IMG_FILENAME, save_project, find_overviews_in_folder
-from odemis.gui.cont.tabs.correlation_tab import CorrelationTab
+from odemis.gui.cont.cryo_overview import FM_FRAME, CryoOverviewViewController
+from odemis.gui.cont.cryo_project import load_project, find_overviews_in_folder
 from odemis.gui.cont.tabs.localization_tab import LocalizationTab
 from odemis.gui.cont.tabs.tab import Tab
 from odemis.gui.model import TabName
@@ -56,7 +56,6 @@ from odemis.gui.util.wx_adapter import fix_static_text_clipping
 from odemis.gui.win.acquisition import LoadProjectFileDialog, ShowChamberFileDialog
 from odemis.model import InstantaneousFuture
 from odemis.util import almost_equal
-from odemis.util.dataio import data_to_static_streams, open_acquisition
 from odemis.util.filename import create_projectname, guess_pattern
 from odemis.util.units import readable_str
 
@@ -88,6 +87,10 @@ class CryoChamberTab(Tab):
              }), ])
 
         self._view_controller = viewcont.ViewPortController(tab_data, panel, vpv)
+        # All the overview images of the project, in the FM frame (SEM images moved onto the FM)
+        self._overview_view_controller = CryoOverviewViewController(
+            main_data, tab_data.views.value[0], FM_FRAME, (model.MD_AT_FLUO, model.MD_AT_EM),
+            canvas=panel.vp_overview_map.canvas)
         self._tab_panel = panel
         self._role = main_data.role
         self._aligner = main_data.aligner
@@ -189,41 +192,6 @@ class CryoChamberTab(Tab):
             self._vac_sample_target_tmp = VigilantAttributeConnector(main_data.sample_thermostat.targetTemperature,
                                                                      self.panel.ctrl_sample_target_tmp,
                                                                      events=wx.EVT_COMMAND_ENTER)
-
-    def _get_overview_view(self):
-        overview_view = next(
-            (view for view in self.tab_data_model.views.value if isinstance(view, guimod.FeatureOverviewView)), None)
-        if not overview_view:
-            logging.warning("Could not find view of type FeatureOverviewView.")
-
-        return overview_view
-
-    def remove_overview_streams(self, streams):
-        """
-        Remove the overview static stream from the view with the given list of acquired static streams
-        :param streams: (list of StaticStream) the newly acquired static streams from the localization tab
-        """
-        try:
-            overview_view = self._get_overview_view()
-            for stream in streams:
-                overview_view.removeStream(stream)
-        except AttributeError:  # No overview view
-            pass
-
-    def load_overview_streams(self, streams):
-        """
-        Load the overview view with the given list of acquired static streams
-        :param streams: (list of StaticStream) the newly acquired static streams from the localization tab
-        """
-        try:
-            overview_view = self._get_overview_view()
-            for stream in streams:
-                overview_view.addStream(stream)
-
-            # Make sure the whole content is shown
-            self.panel.vp_overview_map.canvas.fit_view_to_content()
-        except AttributeError:  # No overview view
-            pass
 
     def _on_change_project_folder(self, evt) -> bool:
         """
@@ -340,17 +308,17 @@ class CryoChamberTab(Tab):
         return self._on_change_project_folder(None)
 
     def _reset_project_data(self):
+        """
+        Forget the data of the previous project: the overviews and corrections (shown in all the tabs),
+        and the features.
+        """
+        self.tab_data_model.main.overview_controller.reset()
         try:
-            streams = self._get_overview_view().getStreams()
-            self.remove_overview_streams(streams)
             localization_tab: LocalizationTab = self.tab_data_model.main.getTabByName(TabName.CRYOSECOM_LOCALIZATION)
             localization_tab.clear_acquired_streams()
             localization_tab.reset_live_streams()
             self.tab_data_model.main.features.value = []
             self.tab_data_model.main.currentFeature.value = None
-
-            correlation_tab: CorrelationTab = self.tab_data_model.main.getTabByName(TabName.METEOR_CORRELATION)
-            correlation_tab.clear_streams()
         except LookupError:
             logging.warning("Unable to find localization tab.")
 
@@ -415,20 +383,6 @@ class CryoChamberTab(Tab):
             ans = box.ShowModal()  # Waits for the window to be closed
             return True
 
-        # stop the stream subscribers to prevent circular updates and timing issues
-        localization_tab: LocalizationTab = self.tab_data_model.main.getTabByName(TabName.CRYOSECOM_LOCALIZATION)
-        correlation_tab: CorrelationTab = self.tab_data_model.main.getTabByName(TabName.METEOR_CORRELATION)
-        correlation_tab.correlation_controller._stop_streams_subscriber()
-        localization_tab._stop_streams_subscriber()
-
-        # load sem overview streams
-        fibsem_tab = None
-        try:
-            fibsem_tab: Tab = self.tab_data_model.main.getTabByName(TabName.METEOR_FIBSEM)
-            fibsem_tab._stop_streams_subscriber()  # stop the streams subscriber to prevent circular updates
-        except Exception:
-            logging.info("Fibsem tab does not exists.")
-
         # Load features
         # Immediately mark all as not collectable.
         # Loaded features were either already collected in a previous session or
@@ -443,58 +397,14 @@ class CryoChamberTab(Tab):
             decoded_features.append(feature)
         self.tab_data_model.main.features.value = decoded_features
 
-        # Load overview streams in the Localization and Fibsem tabs
-        self.tab_data_model.main.overviews.value = overviews_reconciled
-        if overviews_reconciled != proj_data["overviews"]:
-            save_project(self.tab_data_model.main)
-
-        overviews = []
-        for overview in self.tab_data_model.main.overviews.value:
-            in_file_ids = overview.get(IMG_IN_FILE_IDS)
-            if in_file_ids == []:  # If empty list, don't load at all
-                continue
-            if not os.path.isfile(overview[IMG_FILENAME]):  # Kept in the project, in case the file comes back
-                continue
-
-            overview_das = open_acquisition(overview[IMG_FILENAME])
-            # Recover ids in case missing (could be for legacy projects)
-            if in_file_ids is None:
-                in_file_ids = [d.metadata[model.MD_IN_FILE_INDEX]  for d in overview_das]
-                overview[IMG_IN_FILE_IDS] = in_file_ids
-                save_project(self.tab_data_model.main)
-            for ovd in overview_das:
-                # Only keep ones that were not deleted in the GUI before.
-                if ovd.metadata[model.MD_IN_FILE_INDEX] in in_file_ids:
-                    overviews.append(ovd)
-
-        streams = data_to_static_streams(overviews)
-        for s in streams:
-            s.name.value = "Overview " + s.name.value
-            # Add the static stream to the streams list of the model and also to the overviewStreams to easily
-            # distinguish between it and other acquired streams
-            if fibsem_tab:
-                fibsem_tab.tab_data_model.overviewStreams.value.append(s)
-                fibsem_tab.tab_data_model.streams.value.insert(0, s)
-                fibsem_tab._acquired_stream_controller.showOverviewStream(s)
-            localization_tab.tab_data_model.overviewStreams.value.append(s)
-            localization_tab.tab_data_model.streams.value.insert(0, s)
-            localization_tab._acquired_stream_controller.showOverviewStream(s)
-
-        if len(streams) > 0:
-            correlation_tab.correlation_controller.add_streams(streams)
+        # Load the overview images (in the background) and their corrections
+        self.tab_data_model.main.overview_controller.load_project(
+            overviews_reconciled, proj_data["overview_corrections"], proj_data["frame_corrections"])
 
         # log project data
         logging.debug(f"Loaded project data from {proj_path}")
         logging.debug(f"{len(self.tab_data_model.main.features.value)} features loaded.")
-        logging.debug(f"{len(proj_data['overviews'])} overviews loaded.")
-        logging.debug(f"{len(localization_tab.tab_data_model.streams.value)} streams loaded.")
-
-        # re-subscribe to stream updates
-        # NOTE: this must be called with wx.CallAfter force the call to happen after existing stream addition events
-        wx.CallAfter(localization_tab._start_streams_subscriber)
-        wx.CallAfter(correlation_tab.correlation_controller._start_streams_subscriber)
-        if fibsem_tab:
-            wx.CallAfter(fibsem_tab._start_streams_subscriber)
+        logging.debug(f"{len(overviews_reconciled)} overview files to load.")
 
         return True
 

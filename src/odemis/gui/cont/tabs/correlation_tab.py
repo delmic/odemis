@@ -26,7 +26,7 @@ Odemis. If not, see http://www.gnu.org/licenses/.
 import collections
 import logging
 import os.path
-from typing import List, Optional
+from typing import List, Optional, Union
 import wx
 
 from odemis.gui import conf
@@ -41,11 +41,11 @@ import odemis.gui.model as guimod
 import odemis.gui.util as guiutil
 from odemis.acq.stream import OpticalStream, EMStream, StaticStream
 from odemis.gui.cont.correlation import CorrelationController
+from odemis.gui.cont.cryo_overview import FM_FRAME, CryoOverviewViewController
 from odemis.gui.cont.tabs.stream_load_mixin import StreamLoadMixin
 from odemis.gui.model import TOOL_ACT_ZOOM_FIT
-from odemis.gui.util import call_in_wx_main
 from odemis.gui.cont.tabs.tab import Tab
-from odemis.util.dataio import data_to_static_streams, open_acquisition, open_files_and_stitch
+from odemis.util.dataio import open_acquisition, open_files_and_stitch
 
 
 class CorrelationTab(StreamLoadMixin, Tab):
@@ -98,6 +98,29 @@ class CorrelationTab(StreamLoadMixin, Tab):
         self._streambar_controller.add_action("From file...", self._on_add_file)
         self._streambar_controller.add_action("From tileset...", self._on_add_tileset)
         self.panel.fp_correlation_streams.Show(True) # show stream bar panel always
+
+        # Overview images. All the views are in the FM frame: the SEM overviews are moved onto the FM ones.
+        # The stream bar is shared by the 4 views, and should list each overview once. So only the FM view
+        # (for the FM overviews) and the SEM view (for the SEM overviews) add stream panels; the overlay views
+        # show the streams without panels. The panels act on the focused view, so that a stream can also be
+        # hidden in an overlay view.
+        fm, sem = model.MD_AT_FLUO, model.MD_AT_EM
+        overview_views = (
+            # (acquisition types shown, creates the stream panels), in the order of _create_views()
+            ((fm,), True),  # Top-left: "FLM Overview"
+            ((sem,), True),  # Top-right: "SEM Overview"
+            ((fm, sem), False),  # Bottom-left: "Overlay 1"
+            ((fm, sem), False),  # Bottom-right: "Overlay 2"
+        )
+        self._overview_view_controllers = []
+        for view, vp, (acq_types, creates_panels) in zip(tab_data.views.value, panel.pnl_correlaton_grid.viewports,
+                                                         overview_views):
+            self._overview_view_controllers.append(CryoOverviewViewController(
+                main_data, view, FM_FRAME, acq_types,
+                stream_bar_controller=self._streambar_controller if creates_panels else None,
+                canvas=vp.canvas,
+                link_panels=False,
+            ))
 
         # correlation controller
         self._correlation_controller = CorrelationController(
@@ -162,16 +185,15 @@ class CorrelationTab(StreamLoadMixin, Tab):
         Called when the user requests to extend the current acquisition with
         an extra file.
         """
-        self.select_acq_file(True)
+        self.select_acq_file()
 
     def _on_add_tileset(self) -> None:
-        self.select_acq_file(extend=True, tileset=True)
+        self.select_acq_file(tileset=True)
 
-    def select_acq_file(self, extend: bool = False, tileset: bool = False):
-        """ Open an image file using a file dialog box
+    def select_acq_file(self, tileset: bool = False):
+        """ Open an image file using a file dialog box, and import it as overview (copied into
+        the project folder, and shown in every tab).
 
-        extend (bool): if False, will ensure that the previous streams are closed.
-        If True, will add the new file to the current streams opened.
         tileset (bool): if True, open files as tileset and stitch together
         return (boolean): True if the user did pick a file, False if it was
         cancelled.
@@ -197,41 +219,29 @@ class CorrelationTab(StreamLoadMixin, Tab):
         # Detect the format to use
         fmt = formats[dialog.GetFilterIndex()]
 
-        if tileset:
-            filenames = dialog.GetPaths()
-            self.load_tileset(filenames, extend=extend)
-        else:
-            for filename in dialog.GetPaths():
-                if extend:
-                    logging.debug("Extending the streams with file %s", filename)
-                else:
-                    logging.debug("Current file set to %s", filename)
+        overview_controller = self.main_data.overview_controller
+        try:
+            if tileset:
+                filenames = dialog.GetPaths()
+                data = open_files_and_stitch(filenames)
+                overview_controller.import_overview_data(data, filenames[0])
+            else:
+                for filename in dialog.GetPaths():
+                    logging.debug("Importing file %s as overview", filename)
+                    overview_controller.import_overview_data(open_acquisition(filename, fmt), filename)
+        except Exception:
+            logging.exception("Failed to import the overview")
+        return True
 
-                self.load_data(filename, fmt, extend=extend)
-                extend = True  # If multiple files loaded, the first one is considered main one
-
-    @call_in_wx_main
-    def load_streams(self, das: List[model.DataArray], **_) -> None:
-        """ Load the data in the overview viewports
-        :param das: (list[model.DataArray]) list of data arrays to load as streams
+    def load_streams(self, das: List[Union[model.DataArray, model.DataArrayShadow]],
+                     filename: Optional[os.PathLike] = None, **_) -> None:
         """
-
-        # Create streams from data, add to correlation controller
-        streams = data_to_static_streams(das)
-        self.correlation_controller.add_streams(streams)
-
-        # fit to content
-        for vp in self.panel.pnl_correlaton_grid.viewports:
-            vp.canvas.fit_view_to_content()
-
-    def add_streams(self, streams:list) -> None:
-        """add streams to correlation tab
-        :param streams: (list[Stream]) list of streams to add"""
-        self.correlation_controller.add_streams(streams)
-
-    def clear_streams(self) -> None:
-        """clears streams from the correlation tab"""
-        self.correlation_controller.clear_streams()
+        Import data as overview (see CryoOverviewController.import_overview_data()). It is then
+        shown in every tab.
+        :param das: the data to import
+        :param filename: the file the data comes from
+        """
+        self.main_data.overview_controller.import_overview_data(das, filename or "overview")
 
     @classmethod
     def get_display_priority(cls, main_data) -> Optional[int]:

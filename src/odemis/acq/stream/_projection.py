@@ -28,7 +28,7 @@ import math
 import gc
 import numpy
 
-from typing import Tuple, Dict, Union
+from typing import Any, Dict, Tuple, Union
 from odemis.acq.stream import POL_POSITIONS
 from odemis.model import TINT_FIT_TO_RGB
 
@@ -835,6 +835,10 @@ class RGBSpatialProjection(RGBProjection):
         '''
         super(RGBSpatialProjection, self).__init__(stream)
 
+        # Correction metadata (MD_*_COR) of this projection, which replaces the one of the raw metadata
+        # (never modified), so that the same stream can be shown at different places in different views.
+        self.metadata_correction = model.VigilantAttribute({})
+
         # handle z stack
         if model.hasVA(stream, "zIndex"):
             self.zIndex = stream.zIndex
@@ -855,7 +859,7 @@ class RGBSpatialProjection(RGBProjection):
             # sets the mpp as the X axis of the pixel size of the full image
             mpp_rng = (ps[0], max_mpp)
             self.mpp = model.FloatContinuous(max_mpp, mpp_rng, setter=self._set_mpp)
-            full_rect = img_md.get_bounding_box(raw)
+            full_rect = self._get_full_bounding_box()
             minx, miny, maxx, maxy = full_rect
             rect_range = ((minx, miny, minx, miny), (maxx, maxy, maxx, maxy))
             self.rect = model.TupleContinuous(full_rect, rect_range)
@@ -869,11 +873,44 @@ class RGBSpatialProjection(RGBProjection):
             # When True, the projected tiles cache should be invalidated
             self._projectedTilesInvalid = True
 
+        self.metadata_correction.subscribe(self._on_metadata_correction)
         self._shouldUpdateImage()
+
+    def _get_corrected_metadata(self) -> Dict[str, Any]:
+        """
+        Get the metadata of the raw image, with the correction of this projection.
+        :returns: the metadata of the raw image, with metadata_correction (not applied yet)
+        """
+        return dict(self.stream.raw[0].metadata, **self.metadata_correction.value)
+
+    def _get_full_bounding_box(self) -> Tuple[float, float, float, float]:
+        """
+        Compute the bounding box of the full image, as shown with the correction of this projection.
+        :returns: minx, miny, maxx, maxy of the full image, with metadata_correction
+        """
+        return img_md.get_bounding_box(self.stream.raw[0], self._get_corrected_metadata())
+
+    def _find_metadata(self, md: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Find the metadata of the stream, with the correction of this projection.
+        :param md: the metadata of the image
+        :returns: the metadata, as computed by the stream, with metadata_correction
+        """
+        return self.stream._find_metadata(dict(md, **self.metadata_correction.value))
+
+    def _on_metadata_correction(self, correction: Dict[str, Any]) -> None:
+        """
+        Update the image, as the correction moved it.
+        :param correction: the new correction metadata
+        """
+        if hasattr(self, "rect"):
+            # Pyramidal image: the image moved, and the projected tiles have the old MD_POS
+            self._update_rect()
+        self._shouldUpdateImageEntirely()
 
     def _update_rect(self):
         """Update the rect VA based on the full image bounding box"""
-        full_rect = self.stream.getBoundingBox()
+        full_rect = self._get_full_bounding_box()
         minx, miny, maxx, maxy = full_rect
         self.rect.unsubscribe(self._onRect)
         self.rect.range = ((minx, miny, minx, miny), (maxx, maxy, maxx, maxy))
@@ -988,7 +1025,7 @@ class RGBSpatialProjection(RGBProjection):
         return (tuple containing x1, y1, x2, y2): Rect on pixel coordinates where x1 < x2 and y1 < y2
         """
         das = self.stream.raw[0]
-        md = das.metadata.copy()
+        md = self._get_corrected_metadata()
         img_md.apply_md_corrections(md)  # apply the corrections
         ps = md.get(model.MD_PIXEL_SIZE, (1e-6, 1e-6))
         pos = md.get(model.MD_POS, (0, 0))
@@ -1034,7 +1071,8 @@ class RGBSpatialProjection(RGBProjection):
             last execution of _updateImage
         prev_proj_cache (dictionary): projected tiles cache from the
             last execution of _updateImage
-        return (DataArray, DataArray): raw tile and projected tile
+        return (DataArray, DataArray): raw tile and projected tile. The raw tile has
+          the correction metadata of this projection, with its MD_POS updated accordingly.
         """
         # the key of the tile on the cache
         tile_key = "%d-%d-%d" % (x, y, z)
@@ -1048,6 +1086,10 @@ class RGBSpatialProjection(RGBProjection):
             # The tile was not cached, so it must be read from the file
             raw_tile = self.stream.raw[0].getTile(x, y, z)
 
+        # The raw tiles cache keeps the tiles as read, without the correction of this projection
+        self._rawTilesCache[tile_key] = raw_tile
+        raw_tile = self._correct_tile(raw_tile, x, y)
+
         # if the projected tile has been already cached, read it from the cache
         if tile_key in prev_proj_cache:
             proj_tile = prev_proj_cache[tile_key]
@@ -1057,10 +1099,26 @@ class RGBSpatialProjection(RGBProjection):
             # The tile was not cached, so it must be projected again
             proj_tile = self._projectTile(raw_tile)
 
-        # cache raw and projected tiles
-        self._rawTilesCache[tile_key] = raw_tile
+        # cache projected tiles
         self._projectedTilesCache[tile_key] = proj_tile
         return raw_tile, proj_tile
+
+    def _correct_tile(self, tile: model.DataArray, x: int, y: int) -> model.DataArray:
+        """
+        Apply the correction of this projection to a raw tile.
+        :param tile: the raw tile
+        :param x: X index of the tile
+        :param y: Y index of the tile
+        :returns: the raw tile (x, y) with metadata_correction, and its MD_POS recomputed from the
+          corrected metadata of the full image (as the corrections move each tile differently)
+        """
+        correction = self.metadata_correction.value
+        if not correction:
+            return tile
+        das = self.stream.raw[0]
+        md = dict(tile.metadata, **correction)
+        md[model.MD_POS] = img_md.get_tile_md_pos((x, y), das.tile_shape, tile, das, self._get_corrected_metadata())
+        return model.DataArray(tile, md)
 
     def _projectTile(self, tile):
         """
@@ -1083,7 +1141,7 @@ class RGBSpatialProjection(RGBProjection):
             rgb = img.projectYXC2RGB8(tile, irange, tint)
 
             # merge and ensures all the needed metadata is there
-            md = self.stream._find_metadata(tile.metadata)
+            md = self._find_metadata(tile.metadata)
             md[model.MD_DIMS] = "YXC"  # RGB format
             rgb = model.DataArray(rgb, md)
             return rgb

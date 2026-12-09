@@ -1234,6 +1234,54 @@ class StaticStreamsTestCase(unittest.TestCase):
         self.assertEqual(len(pj.image.value), 2)
         self.assertEqual(len(pj.image.value[0]), 1)
 
+    def test_metadata_correction(self):
+        """Two projections of the same stream with different corrections are at different places"""
+        md = {
+            model.MD_PIXEL_SIZE: (1e-6, 1e-6),
+            model.MD_POS: (1e-3, 2e-3),
+            model.MD_POS_COR: (5e-3, 5e-3),  # replaced by the projection correction
+        }
+        da = model.DataArray(numpy.zeros((100, 200), dtype=numpy.uint16), md)
+        ss = stream.StaticSEMStream("test", da)
+        pj_raw = stream.RGBSpatialProjection(ss)
+        pj_cor = stream.RGBSpatialProjection(ss)
+        pj_cor.metadata_correction.value = {model.MD_POS_COR: (1e-3, 0)}
+
+        time.sleep(0.5)  # wait for the images to update
+        testing.assert_tuple_almost_equal(pj_raw.getBoundingBox(), (-4.1e-3, -3.05e-3, -3.9e-3, -2.95e-3))
+        testing.assert_tuple_almost_equal(pj_cor.getBoundingBox(), (-0.1e-3, 1.95e-3, 0.1e-3, 2.05e-3))
+        self.assertEqual(da.metadata, md)
+
+    def test_metadata_correction_tiled(self):
+        """The tiles of a pyramidal image are placed with the projection correction"""
+        pos = (5.0, 7.0)
+        md = {
+            model.MD_DIMS: "YX",
+            model.MD_POS: pos,
+            model.MD_PIXEL_SIZE: (1e-6, 1e-6),
+        }
+        data = model.DataArray(numpy.zeros((1000, 2000), dtype=numpy.uint8), md)
+        tiff.export(FILENAME, data, pyramid=True)
+        ss = stream.StaticSEMStream("test", tiff.open_data(FILENAME).content[0])
+        raw_md = dict(ss.raw[0].metadata)
+        pj_raw = stream.RGBSpatialProjection(ss)
+        pj_cor = stream.RGBSpatialProjection(ss)
+        # Move by (-1, -2) mm, and double the size
+        pj_cor.metadata_correction.value = {model.MD_POS_COR: (1e-3, 2e-3), model.MD_PIXEL_SIZE_COR: (2, 2)}
+        testing.assert_tuple_almost_equal(pj_cor.getBoundingBox(), (4.997, 6.997, 5.001, 6.999))
+
+        for pj in (pj_raw, pj_cor):
+            pj.mpp.value = 2e-6
+            rng = pj.rect.range
+            pj.rect.value = rng[0][:2] + rng[1][2:]  # full image
+        time.sleep(0.5)  # wait for the images to update
+        # Same tile, its offset to the image center is doubled
+        tile_raw_pos = pj_raw.image.value[0][0].metadata[model.MD_POS]
+        tile_cor_pos = pj_cor.image.value[0][0].metadata[model.MD_POS]
+        exp_pos = tuple(p - c + 2 * (t - p) for p, c, t in zip(pos, (1e-3, 2e-3), tile_raw_pos))
+        testing.assert_tuple_almost_equal(tile_cor_pos, exp_pos)
+        self.assertEqual(ss.raw[0].metadata, raw_md)
+
     def test_rgb_tiled_stream(self):
         POS = (5.0, 7.0)
         size = (2000, 1000, 3)

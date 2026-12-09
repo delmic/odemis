@@ -21,6 +21,8 @@ Odemis. If not, see http://www.gnu.org/licenses/.
 
 import logging
 import math
+from dataclasses import dataclass, field
+from typing import Any, Dict, Optional, Tuple, Union
 
 import cv2
 import numpy
@@ -115,18 +117,104 @@ def apply_md_corrections(current, correction=None):
             del current[k]
 
 
-def get_tile_md_pos(i, tile_size, tileda, origda):
+@dataclass(frozen=True)
+class CorrectionTransform:
+    """
+    A correction (MD_POS_COR, MD_ROTATION_COR, MD_PIXEL_SIZE_COR) as a world-space transformation, which
+    can be inverted and chained, then converted back to the correction of an image. Same conventions
+    as apply_md_corrections(). Chaining is exact when MD_PIXEL_SIZE_COR is isotropic.
+    """
+    affine: transform.AffineTransform = field(default_factory=transform.AffineTransform)  # world coordinates
+    rotation_cor: float = 0.0
+    pixel_size_cor: Tuple[float, float] = (1.0, 1.0)
+
+    @classmethod
+    def from_correction(cls, correction: dict, pivot: Tuple[float, float],
+                        rotation: float = 0.0) -> "CorrectionTransform":
+        """
+        Create the transformation which a correction applies to an image.
+        :param correction: the correction metadata (missing keys mean identity)
+        :param pivot: the centre (MD_POS) of the image the correction was made for, in m
+        :param rotation: the MD_ROTATION of that image, in radians
+        :returns: T(x) = pivot + R(-MD_ROTATION_COR)·R(rotation)·S·R(-rotation)·(x - pivot) - MD_POS_COR
+        """
+        rot_cor = correction.get(model.MD_ROTATION_COR, 0)
+        pxs_cor = correction.get(model.MD_PIXEL_SIZE_COR, (1, 1))
+        # The pixel size correction S is applied along the pixel axes of the image
+        r_img = transform.rotation_matrix_from_angle(rotation)
+        mat = transform.rotation_matrix_from_angle(-rot_cor) @ r_img @ numpy.diag(pxs_cor[:2]) @ r_img.T
+        pivot = numpy.asarray(pivot, dtype=float)
+        pos_cor = numpy.asarray(correction.get(model.MD_POS_COR, (0, 0)), dtype=float)
+        return cls(transform.AffineTransform(mat, pivot - mat @ pivot - pos_cor), rot_cor, (pxs_cor[0], pxs_cor[1]))
+
+    @classmethod
+    def from_move(cls, pivot: Tuple[float, float], shift: Tuple[float, float] = (0.0, 0.0),
+                  rotation: float = 0.0, scale: float = 1.0) -> "CorrectionTransform":
+        """
+        Create the transformation of a move made by the user.
+        :param pivot: the centre of the rotation and scaling, in m
+        :param shift: the translation, in m
+        :param rotation: the rotation, in radians, with the sign of MD_ROTATION_COR
+        :param scale: the scaling factor
+        :returns: the move D(x) = pivot + scale·R(-rotation)·(x - pivot) + shift
+        """
+        mat = scale * transform.rotation_matrix_from_angle(-rotation)
+        pivot = numpy.asarray(pivot, dtype=float)
+        return cls(transform.AffineTransform(mat, pivot - mat @ pivot + numpy.asarray(shift, dtype=float)),
+                   rotation, (scale, scale))
+
+    def inverse(self) -> "CorrectionTransform":
+        """
+        Invert the transformation.
+        :returns: the transformation which undoes this one
+        """
+        return CorrectionTransform(self.affine.inverse(), -self.rotation_cor,
+                                   (1 / self.pixel_size_cor[0], 1 / self.pixel_size_cor[1]))
+
+    def then(self, other: "CorrectionTransform") -> "CorrectionTransform":
+        """
+        Chain this transformation with another one.
+        :param other: the transformation to apply after this one
+        :returns: the transformation applying this one, then other
+        """
+        return CorrectionTransform(other.affine @ self.affine, self.rotation_cor + other.rotation_cor,
+                                   (self.pixel_size_cor[0] * other.pixel_size_cor[0],
+                                    self.pixel_size_cor[1] * other.pixel_size_cor[1]))
+
+    def to_correction(self, center: Tuple[float, float]) -> dict:
+        """
+        Convert the transformation to correction metadata, for a given image.
+        :param center: the centre (MD_POS) of the image to correct, in m
+        :returns: the correction metadata which maps that image by this transformation
+        """
+        center = numpy.asarray(center, dtype=float)
+        pos_cor = center - self.affine.apply(center)
+        return {model.MD_POS_COR: (float(pos_cor[0]), float(pos_cor[1])),
+                model.MD_ROTATION_COR: self.rotation_cor,
+                model.MD_PIXEL_SIZE_COR: self.pixel_size_cor}
+
+
+def get_tile_md_pos(
+    i: Tuple[int, int],
+    tile_size: Tuple[int, int],
+    tileda: model.DataArray,
+    origda: Union[model.DataArray, model.DataArrayShadow],
+    md: Optional[Dict[str, Any]] = None,
+) -> Tuple[float, float]:
     """
     Compute the position of the center of the tile, aka MD_POS.
-    i (int, int): the tile index (X, Y)
-    tile_size (int>0, int>0): the standard size of a tile in the (X, Y)
-    tileda (DataArray): the tile data, with MD_PIXEL_SIZE in its metadata.
-        It can be smaller than the tile_size in case
-    origda (DataArray or DataArrayShadow): the original/raw DataArray. If
-        no MD_POS is provided, the image is considered located at (0,0).
-    return (float, float): the center position
+    :param i: the tile index (X, Y)
+    :param tile_size: the standard size of a tile in the (X, Y)
+    :param tileda: the tile data, with MD_PIXEL_SIZE in its metadata.
+        It can be smaller than the tile_size in case it is on the border of the image.
+    :param origda: the original/raw DataArray(Shadow). If no MD_POS is provided,
+        the image is considered located at (0,0).
+    :param md: the metadata of the full image, with MD_*_COR not applied yet (default: origda.metadata)
+    :returns: the center position (X, Y)
+    :raises ValueError: if MD_PIXEL_SIZE is missing
     """
-    md = origda.metadata
+    if md is None:
+        md = origda.metadata
     tile_md = tileda.metadata
     md_pos = numpy.asarray(md.get(model.MD_POS, (0.0, 0.0)))
     if model.MD_PIXEL_SIZE not in md or model.MD_PIXEL_SIZE not in tile_md:
@@ -219,16 +307,22 @@ def get_center_of_tiles(tiles, result_shape):
     return tuple(image_pos)
 
 
-def get_bounding_box(content):
+def get_bounding_box(
+    content: Union[model.DataArray, model.DataArrayShadow],
+    md: Optional[Dict[str, Any]] = None,
+) -> Tuple[float, float, float, float]:
     """
     Compute the physical bounding-box of the given DataArray(Shadow)
-    content (DataArray(Shadow)): The data of the image
-    return (tuple(minx, miny, maxx, maxy)): left,top,right,bottom positions in world coordinates where top < bottom
-    and left < right
-    raise LookupError if metadata is not available
+    :param content: the data of the image
+    :param md: the metadata of the image, with MD_*_COR not applied yet (default: content.metadata)
+    :returns: left, top, right, bottom positions in world coordinates where
+        top < bottom and left < right
+    :raises LookupError: if metadata is not available
     """
     # TODO: also handle if passed a 2D array of images? (as returned for pyramidal images)
-    md = content.metadata.copy()
+    if md is None:
+        md = content.metadata
+    md = dict(md)
     apply_md_corrections(md)  # apply the corrections
 
     # get the pixel size of the full image

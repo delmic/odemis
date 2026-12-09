@@ -56,6 +56,7 @@ from odemis.acq.stream import (
     Stream,
 )
 from odemis.gui import conf
+from odemis.gui.cont.cryo_overview import data_to_overview_streams
 from odemis.gui.cont.cryo_project import save_project, add_image
 from odemis.gui.model import TabName
 from odemis.gui import model as guimod
@@ -71,7 +72,6 @@ from odemis.gui.util.widgets import (
     VigilantAttributeConnector,
 )
 from odemis.gui.win.acquisition import ShowAcquisitionFileDialog
-from odemis.model import MD_FILENAME
 from odemis.util import units
 from odemis.util.comp import generate_zlevels
 from odemis.util.filename import create_filename, guess_pattern, update_counter
@@ -876,12 +876,10 @@ class CryoAcquiController(object):
         """
         das = self.overview_acqui_controller.open_acquisition_dialog()
         if das:
-            add_image(
-                self._tab_data.main.overviews.value,
-                das[0].metadata[MD_FILENAME], [da.metadata.get(model.MD_IN_FILE_INDEX) for da in das])
-            save_project(self._tab_data.main)
-
-            self._tab.load_overview_data(das)
+            # The overview is shown in every tab, and saved in the project
+            main_data = self._tab_data.main
+            posture = main_data.posture_manager.current_posture.value
+            main_data.overview_controller.add_overview(data_to_overview_streams(das), posture=posture)
 
     def _on_tdct(self, _):
         """
