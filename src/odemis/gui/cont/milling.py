@@ -48,6 +48,7 @@ from odemis.acq.feature import (
     MillingAlignmentAreaTooSmallError,
     constrain_milling_alignment_area,
 )
+from odemis.acq.milling import fibsemos
 from odemis.acq.milling.millmng import MillingWorkflowTask, run_automated_milling
 from odemis.acq.milling.system_state import capture_system_state, validate_system_state
 from odemis.acq.milling.patterns import (
@@ -564,18 +565,13 @@ class FibucialMillingTaskController:
 
     def _start_milling(self) -> Future:
         """
-        Start the milling of the cross pattern, using the backend matching the microscope.
-        The Tescan microscope can only mill via fibsemOS, which needs a feature holding a
-        reference FIB image, to align the beam at the milling current. A new FIB image is
-        acquired (with the settings of the FIB stream) in the background, and used as reference
-        of a temporary feature.
+        Start the milling of the cross pattern via fibsemOS.
+        fibsemOS needs a feature holding a reference FIB image, to align the beam at the
+        milling current. A new FIB image is acquired (with the settings of the FIB stream)
+        in the background, and used as reference of a temporary feature.
         :returns: the milling future
         :raises ValueError: if the FIB image would be too small for the alignment
         """
-        stage_md = self._main_data_model.stage_bare.getMetadata()
-        if stage_md.get(model.MD_CALIB, {}).get("version") != "tescan_1":
-            return millmng.run_milling_tasks(tasks=[self.milling_task], fib_stream=self._fib_stream)
-
         if self.milling_task.milling.align.value:
             # Check before the (slow) acquisition that the image will be large enough
             res, _ = self._fib_stream._computeROISettings(self._fib_stream.roi.value)
