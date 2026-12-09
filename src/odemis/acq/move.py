@@ -499,6 +499,7 @@ class MeteorPostureManager(MicroscopePostureManager):
             },
             Posture.FIB_VIEW_FM: {
                 Posture.MILLING: self._transform_from_fib_view_fm_to_milling,
+                Posture.SLM_IMAGING: self._transform_from_fib_view_fm_to_slm,
                 Posture.SEM_IMAGING: self._transform_from_fib_view_fm_to_sem,
                 Posture.FM_IMAGING: self._transform_from_fib_view_fm_to_fm,
                 Posture.FIB_IMAGING: self._transform_from_fib_view_fm_to_fib,
@@ -519,6 +520,7 @@ class MeteorPostureManager(MicroscopePostureManager):
                 Posture.MILLING: self._transform_from_slm_to_milling,
                 Posture.FIB_IMAGING: self._transform_from_slm_to_fib,
                 Posture.TRENCHING: self._transform_from_slm_to_trenching,
+                Posture.FIB_VIEW_FM: self._transform_from_slm_to_fib_view_fm,
             },
             Posture.UNKNOWN: {
                 Posture.UNKNOWN: lambda x: x
@@ -1454,6 +1456,20 @@ class MeteorPostureManager(MicroscopePostureManager):
         transformed_pos = pos.copy()
         transformed_pos.update(self.get_posture_orientation(Posture.MILLING))
         return transformed_pos
+
+    def _transform_from_slm_to_fib_view_fm(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """
+        Transform from SLM posture to FIB-view FM posture. As FIB-view FM is only reachable from the
+        milling posture, the position is converted via milling. (This is only a position conversion, moving
+        directly between these postures is still not allowed.)
+        """
+        return self._transform_from_milling_to_fib_view_fm(self._transform_from_slm_to_milling(pos))
+
+    def _transform_from_fib_view_fm_to_slm(self, pos: Dict[str, float]) -> Dict[str, float]:
+        """
+        Transform from FIB-view FM posture to SLM posture, via milling.
+        """
+        return self._transform_from_milling_to_slm(self._transform_from_fib_view_fm_to_milling(pos))
 
     def _transform_from_fib_to_slm(self, pos: Dict[str, float]) -> Dict[str, float]:
         """Transform from FIB posture to SLM posture."""
