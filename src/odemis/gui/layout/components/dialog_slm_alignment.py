@@ -22,8 +22,8 @@ from odemis.gui.comp.foldpanelbar import FoldPanelBar, FoldPanelItem
 from odemis.gui.comp.grid import ViewportGrid
 from odemis.gui.comp.stream_bar import StreamBar
 from odemis.gui.comp.viewport import LiveViewport
+from odemis.gui.cont.tools import ToolBar
 from odemis.gui.layout.constants.themes import DARK, Theme
-from odemis.gui.layout.util.fonts import set_font
 from odemis.gui.layout.util.sizers import vbox
 
 
@@ -55,52 +55,16 @@ class DialogSlmAlignment(wx.Dialog):
         self.Layout()
 
     def _build_left_panel(self) -> wx.Panel:
-        """Build the fine-alignment action and workflow instructions column.
+        """Build the left column holding the vertical tool list.
 
         :returns: Left control column.
         """
-        panel = wx.Panel(self, size=(350, -1))
-        panel.SetMinSize((350, -1))
+        panel = wx.Panel(self)
         panel.SetBackgroundColour(self._theme.background)
 
         with vbox() as sizer:
-            self.btn_fine_alignment = wx.Button(panel, label="Fine Alignment")
-            set_font(self.btn_fine_alignment, self._theme.font_size_body)
-            sizer.Add(
-                self.btn_fine_alignment,
-                flag=wx.ALL | wx.EXPAND,
-                border=self._theme.spacing_standard,
-            )
-
-            self.txt_stage_moving = wx.StaticText(panel, label="")
-            set_font(self.txt_stage_moving, self._theme.font_size_body)
-            self.txt_stage_moving.SetForegroundColour(self._theme.text_primary)
-            sizer.Add(
-                self.txt_stage_moving,
-                flag=wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-                border=self._theme.spacing_standard,
-            )
-
-            txt_slm_workflow = wx.StaticText(
-                panel,
-                label=(
-                    "SLM Alignment Workflow:\n"
-                    "1. Locate and move to an empty area\n"
-                    "2. Mill fibucial\n"
-                    "3. Play SLM reflection stream, focus on the center of the "
-                    "fibucial\n"
-                    "4. Using fine alignment, click on the center of the "
-                    "fibucial"
-                ),
-            )
-            set_font(txt_slm_workflow, self._theme.font_size_body)
-            txt_slm_workflow.SetForegroundColour(self._theme.text_primary)
-            sizer.Add(
-                txt_slm_workflow,
-                proportion=1,
-                flag=wx.ALL | wx.EXPAND,
-                border=self._theme.spacing_standard,
-            )
+            self.tb_slm_alignment = ToolBar(panel, style=wx.VERTICAL)
+            sizer.Add(self.tb_slm_alignment)
 
         panel.SetSizer(sizer)
         return panel

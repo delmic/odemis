@@ -12,6 +12,7 @@ from odemis import model
 from odemis.util import driver, fluo
 from odemis.acq.stream import FIBStream, FluoStream
 from odemis.gui.conf.data import get_local_vas
+from odemis.gui.model import TOOL_ACT_ZOOM_FIT, TOOL_RULER
 from odemis.gui.cont.milling import FibucialMillingTaskController
 from typing import Dict, Optional, Tuple
 
@@ -36,12 +37,10 @@ class SLMAlignmentController:
         self._fiducial_milling_controller: Optional[FibucialMillingTaskController] = None
         self._fine_alignment_active = False
         self.is_processing = False
-        self._panel.btn_fine_alignment.Bind(wx.EVT_BUTTON, self._on_fine_alignment)
 
     def initialize(self) -> None:
         """Configure the dialog widgets and start live stream views."""
         self.is_processing = True
-        self._panel.txt_stage_moving.SetLabel("")
         self._setup_views_and_streams()
         self._alignment_stage.position.subscribe(self._on_alignment_stage_pos, init=True)
         self._bind_fine_alignment_events()
@@ -74,6 +73,10 @@ class SLMAlignmentController:
         """Initialize viewports, stream bars, and live streams for alignment."""
         vpv = self._panel._create_views(self._panel.pnl_slm_alignment_grid.viewports)
         self.view_controller = viewcont.ViewPortController(self._tab_data_model, None, vpv)
+
+        tb = self._panel.tb_slm_alignment
+        tb.add_tool(TOOL_ACT_ZOOM_FIT, self.view_controller.fitViewToContent)
+        tb.add_tool(TOOL_RULER, self._tab_data_model.tool)
 
         hwemtvas = get_local_vas(self._main_data_model.ion_beam, self._main_data_model.hw_settings_config)
         # Explicitly add accelVoltage in order to show it too with Tescan SEM, although it's read-only
@@ -245,7 +248,7 @@ class SLMAlignmentController:
             stream.should_update.value = False
 
     def _on_fine_alignment(self, _evt: wx.CommandEvent) -> None:
-        """Keep the fine alignment button wired to the workflow entry point."""
+        """Enter fine alignment mode (currently not wired to any GUI widget)."""
         logging.info("Fine alignment requested")
         self._fine_alignment_active = True
         self._panel.vp_slm_fm_live.canvas.set_default_cursor(wx.CROSS_CURSOR)

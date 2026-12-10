@@ -1465,9 +1465,6 @@ class SLMAlignmentDialog(DialogSlmAlignment):
         self._slm_alignment_controller = SLMAlignmentController(self)
 
         # If sizing is controlled from overview_stream_acq.py, keep no size logic here.
-        self._bind_mouse_events()
-        self.txt_stage_moving.SetLabel("")
-
         self.Bind(wx.EVT_CLOSE, self.on_close)
         self.slm_alignment_controller.initialize()
 
@@ -1505,49 +1502,9 @@ class SLMAlignmentDialog(DialogSlmAlignment):
         self.streambar_controller.clear()
         gc.collect()  # To help reclaiming some memory
 
-    def _bind_mouse_events(self) -> None:
-        """Bind viewport mouse events to stage-movement feedback label updates."""
-        self.vp_slm_fib_live.canvas.Bind(
-            wx.EVT_LEFT_DOWN,
-            lambda evt: self._on_canvas_stage_event(evt, "Moves sample stage (FIB view)"),
-        )
-        self.vp_slm_fm_live.canvas.Bind(
-            wx.EVT_LEFT_DOWN,
-            lambda evt: self._on_canvas_stage_event(evt, "Moves SLM alignment stage (FM view)"),
-        )
-        self.vp_slm_fib_live.canvas.Bind(
-            wx.EVT_MOTION,
-            lambda evt: self._on_canvas_drag_event(evt, "Moves sample stage (FIB view)"),
-        )
-        self.vp_slm_fm_live.canvas.Bind(
-            wx.EVT_MOTION,
-            lambda evt: self._on_canvas_drag_event(evt, "Moves SLM alignment stage (FM view)"),
-        )
-
-    def _unbind_mouse_events(self) -> None:
-        """Unbind viewport mouse events during dialog teardown."""
-        for viewport in (self.vp_slm_fib_live, self.vp_slm_fm_live):
-            try:
-                viewport.canvas.Unbind(wx.EVT_LEFT_DOWN)
-                viewport.canvas.Unbind(wx.EVT_MOTION)
-            except RuntimeError:
-                pass
-
-    def _on_canvas_stage_event(self, evt: wx.MouseEvent, label: str) -> None:
-        """Update stage movement feedback for click interactions."""
-        self.txt_stage_moving.SetLabel(label)
-        evt.Skip()
-
-    def _on_canvas_drag_event(self, evt: wx.MouseEvent, label: str) -> None:
-        """Update stage movement feedback while dragging."""
-        if evt.Dragging() and evt.LeftIsDown():
-            self.txt_stage_moving.SetLabel(label)
-        evt.Skip()
-
     def terminate_listeners(self) -> None:
         """Disconnect transient listeners before closing."""
         self._view.stream_tree.flat.unsubscribe(self.on_streams_changed)
-        self._unbind_mouse_events()
         self.remove_all_streams()
         self.streambar_controller = None
 
