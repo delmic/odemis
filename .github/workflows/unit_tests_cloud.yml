@@ -36,9 +36,9 @@ jobs:
       run: |
         for attempt in 1 2 3; do
           echo "::group::Attempt $attempt"
-          # In case a previous attempt was interrupted while dpkg was running
-          sudo dpkg --configure -a || true
           if sudo timeout --kill-after=1m 20m bash -ec '
+            # In case a previous attempt was interrupted while dpkg was running
+            dpkg --configure -a || true
             add-apt-repository -y ppa:delmic-soft/odemis
             apt-get -y update --error-on=any
 
