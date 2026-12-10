@@ -2396,7 +2396,7 @@ class MeteorZeiss1PostureManager(MeteorPostureManager):
 
 # Extra Z margin, to be certain no intermediary move can cause a collision during posture switch
 TESCAN_SAFETY_Z_MARGIN = 7e-3  # m
-SLM_GRID_SWITCH_RETRACT = 3e-3  # m, how much the SLM objective is retracted when switching grid
+SLM_GRID_SWITCH_RETRACT = 2e-3  # m, how much the SLM objective is retracted when switching grid
 
 
 class MeteorTescan1PostureManager(MeteorPostureManager):
