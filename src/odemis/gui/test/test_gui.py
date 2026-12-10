@@ -276,7 +276,7 @@ class FoldPanelBarFrame(wx.Frame):
         self.panel_1 = self._fold_item(self.fpb, "Test Panel 1", 2)
         self.panel_2 = self._fold_item(self.fpb, "Test Panel 2", 10)
         self.panel_2.collapse()
-        self.panel_3 = self._fold_item(self.fpb, "Test Panel 3", 6)
+        self.panel_3 = self._fold_item(self.fpb, "Test Panel 3", 20)
         return self.fpb
 
     def _fold_item(
