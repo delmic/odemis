@@ -6,6 +6,10 @@ name: Syntax checking
 
 on:
   [push, pull_request]
+
+permissions:
+  contents: read
+
 jobs:
   mixup_check:
 
@@ -70,7 +74,12 @@ jobs:
 
       - name: Get changed files
         id: changed-files
-        uses: tj-actions/changed-files@v47
+        # Pinned by commit SHA, as tags can be moved (cf. CVE-2025-30066)
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96  # v47.0.6
+        with:
+          # One file per line, unescaped: the list is only passed via env, never inlined in a script
+          separator: "\n"
+          safe_output: false
 
       - name: Setup Python environment
         uses: actions/setup-python@v6
@@ -78,10 +87,13 @@ jobs:
           python-version: ${{ matrix.python_version }}
 
       - name: Run py_compile on changed files
+        env:
+          CHANGED_FILES: ${{ steps.changed-files.outputs.all_changed_files }}
         run: |
-          for changed_file in ${{ steps.changed-files.outputs.all_changed_files }}; do
+          set -euo pipefail
+          while IFS= read -r changed_file; do
             if [[ $changed_file == *.py && -f "$changed_file" ]];
             then
               python -m py_compile "$changed_file"
             fi
-          done
+          done <<< "$CHANGED_FILES"

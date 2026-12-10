@@ -2,6 +2,9 @@ name: size-label
 
 on: pull_request_target
 
+# Only grant permissions per job
+permissions: {}
+
 jobs:
   size-label:
     permissions:
@@ -10,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: size-label
-        uses: "pascalgn/size-label-action@v0.5.7"
+        uses: pascalgn/size-label-action@56b489b027932ec0cf60438a1a5f1a19c8fc71ff  # v0.5.7
         env:
           GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
 
