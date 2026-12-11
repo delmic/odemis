@@ -823,6 +823,15 @@ class TUCAM_ELEMENT(Structure):
 BUFFER_CALLBACK  = CFUNCTYPE(c_void_p)
 CONTEXT_CALLBACK = CFUNCTYPE(c_void_p)
 
+SDK_INIT_TIMEOUT_MS = 5000  # cameras can take a few seconds to be detected after power on
+
+# The SDK is global to the process: it must be initialized once, and uninitialized
+# only when the last camera is released.
+_sdk_lock = threading.Lock()
+_sdk_users = 0
+_sdk_nr_cameras = 0
+
+
 class TUCamDLL:
     def __init__(self):
         try:
@@ -1210,11 +1219,50 @@ class TUCamDLL:
 
         # Path where the library will store the camera current settings
         config_path = tempfile.gettempdir()  # Always writable, and always forgotten next run => perfect!
-        init_args = TUCAM_INIT(0, config_path.encode('utf-8'))
-        self.TUCAM_Api_Init(pointer(init_args), 1000)  # timeout 1s
-        self._nrCameras = init_args.uiCamCount
+        self._config_path = config_path
+        self._nrCameras = 0
+        self._sdk_acquired = False
+        self._acquire_sdk()
 
         self._lock = threading.Lock()
+
+    def _init_sdk(self) -> None:
+        """
+        Initialize the SDK and read the number of cameras detected.
+        """
+        init_args = TUCAM_INIT(0, self._config_path.encode('utf-8'))
+        self.TUCAM_Api_Init(pointer(init_args), SDK_INIT_TIMEOUT_MS)
+        self._nrCameras = init_args.uiCamCount
+
+    def _acquire_sdk(self) -> None:
+        """
+        Take a reference on the SDK, which is initialized process-wide only by the first user.
+        The SDK is global, so initializing/uninitializing it for each camera would break the
+        other cameras already in use.
+        """
+        global _sdk_users, _sdk_nr_cameras
+        with _sdk_lock:
+            if _sdk_users == 0:
+                self._init_sdk()
+                _sdk_nr_cameras = self._nrCameras
+            else:
+                self._nrCameras = _sdk_nr_cameras
+            _sdk_users += 1
+            self._sdk_acquired = True
+
+    def uninit(self) -> None:
+        """
+        Release the reference on the SDK. The SDK is only uninitialized when the last user
+        releases it. Safe to call multiple times.
+        """
+        global _sdk_users
+        with _sdk_lock:
+            if not self._sdk_acquired:
+                return
+            self._sdk_acquired = False
+            _sdk_users -= 1
+            if _sdk_users == 0:
+                self.TUCAM_Api_Uninit()
 
     @staticmethod
     def _errcheck(result, func, args):
@@ -1868,6 +1916,9 @@ class FakeTUCamDLL:
     def TUCAM_Api_Uninit(self):
         pass
 
+    def uninit(self) -> None:
+        pass
+
     def open_camera(self, idx: int):
         if not 0 <= idx < self._nrCameras:
             logging.debug("Open camera %s failed", idx)
@@ -2124,7 +2175,8 @@ class TUCam(model.DigitalCamera):
         """
         model.DigitalCamera.__init__(self, name, role, **kwargs)
 
-        # initialized early for making terminate() happy in case of failure at init
+        # initialized early so that the .shape attribute is always valid, even in case of failure at init
+        self._shape = (0, 0, 2 ** 16)
         self._dll = None
         self.temp_timer: Optional[util.RepeatingTimer] = None
         self._acq_thread: Optional[threading.Thread] = None
@@ -2310,7 +2362,7 @@ class TUCam(model.DigitalCamera):
             except TUCamError as ex:
                 logging.debug("Ignoring close_camera() failure: %s", ex)
             try:
-                self._dll.TUCAM_Api_Uninit()
+                self._dll.uninit()
             except Exception as ex:
                 # library throws weird exceptions if init failed. ignore this.
                 logging.debug("Ignoring Api_Uninit() failure: %s", ex)
@@ -2339,6 +2391,9 @@ class TUCam(model.DigitalCamera):
             self._dll.find_camera(device)
         except (OSError, TUCamError) as ex:
             logging.exception("Failed to open Tucsen camera %s", device)
+            # Release the SDK now, so that the next attempt (by the backend) starts from
+            # a clean state, instead of waiting for the garbage collector to do it.
+            self.terminate()
             raise model.HwError("No Tucsen camera %s found, check the camera is turned on" %
                                 (device or "",)) from ex
 
@@ -2751,3 +2806,48 @@ class DataFlow(model.DataFlow):
             return
 
         comp.stop_generate()
+
+
+class TUCamHub(model.HwComponent):
+    """
+    Component which creates several Tucsen cameras (TUCam) as children, all in the same process.
+    The Tucsen SDK claims the USB interfaces in the first process using it, so several cameras
+    cannot be used from different processes. As Odemis normally runs each component in its own
+    process, all the cameras have to be children of this component to share the same process.
+    """
+
+    def __init__(self, name: str, role: str, children: Optional[Dict[str, dict]] = None,
+                 dependencies: Optional[Dict[str, model.HwComponent]] = None,
+                 daemon: Optional[Any] = None, **kwargs) -> None:
+        """
+        :param name: user-friendly name of the component
+        :param role: machine-friendly name of the component
+        :param children: internal role -> init arguments of a TUCam. Each child must
+        select its camera with the "device" argument (serial number).
+        :param dependencies: not used
+        :param daemon: the Pyro daemon, passed to the children
+        :raises ValueError: if no child is provided
+        :raises model.HwError: if one of the cameras cannot be opened
+        """
+        if not children:
+            raise ValueError("TUCamHub needs at least one child camera")
+        super().__init__(name, role, daemon=daemon, **kwargs)
+
+        self._cameras: Dict[str, TUCam] = {}
+        try:
+            for internal_role, ckwargs in children.items():
+                cam = TUCam(parent=self, daemon=daemon, **ckwargs)
+                self._cameras[internal_role] = cam
+                self.children.value.add(cam)
+        except Exception:
+            self.terminate()
+            raise
+
+    def terminate(self) -> None:
+        """
+        Terminate all the child cameras, and release the SDK.
+        """
+        for cam in self._cameras.values():
+            cam.terminate()
+        self._cameras = {}
+        super().terminate()
