@@ -72,7 +72,10 @@ sudo adduser $(whoami) odemis
 On Linux, install the files this way:
 cd odemis
 python ./setup.py build
-sudo ./setup.py install --root=/ --install-scripts=/usr/local/bin/ --install-data=/usr/ --single-version-externally-managed
+sudo ./setup.py install --root=/ --install-scripts=/usr/bin/ --install-data=/usr/ --single-version-externally-managed
+
+Note: the scripts must be installed in /usr/bin, as odemis-start assumes the backend
+executables (odemisd-start-daemon and odemisd) are in this directory.
 
 To get the fluorophores database (for the SECOM/DELPHI), you can run this command:
 ./util/getfluodb.py
