@@ -42,7 +42,7 @@ class FoldPanelBarTestCase(test.GuiTestCase):
 
     @classmethod
     def setUpClass(cls):
-        super(FoldPanelBarTestCase, cls).setUpClass()
+        super().setUpClass()
         cls.foldpanelitems = [cls.app.test_frame.panel_1,
                               cls.app.test_frame.panel_2,
                               cls.app.test_frame.panel_3]
@@ -57,9 +57,6 @@ class FoldPanelBarTestCase(test.GuiTestCase):
 
         return event
 
-    def test_nothing(self):
-        pass
-
     def test_structure(self):
         """ Test whether the FoldPanelBar consists of the right components in the right place """
         test.gui_loop(0.1)
@@ -73,10 +70,8 @@ class FoldPanelBarTestCase(test.GuiTestCase):
 
         appfpb = self.app.test_frame.fpb
         self.assertIsInstance(appfpb, fpb.FoldPanelBar)
-
-        # 4 if other test have created panel 4
-
-        self.assertTrue(len(appfpb.GetChildren()) in [3, 4])
+        # The fold panel bar should contains FoldPanelItems (created at setup of the test frame)
+        self.assertEqual(len(appfpb.GetChildren()), 3)
 
         for item in appfpb.GetChildren():
             self.assertIsInstance(item, fpb.FoldPanelItem,
@@ -85,7 +80,7 @@ class FoldPanelBarTestCase(test.GuiTestCase):
                                   "Found unexpected %s" % type(item))
 
     def test_caption_position(self):
-        """ Test if the caption positions don't when expanding and collapsing"""
+        """ Test if the caption positions don't change when expanding and collapsing"""
         test.gui_loop(0.1)
 
         ini_positions = [i.GetPosition() for i in self.foldpanelitems]
@@ -135,10 +130,6 @@ class FoldPanelBarTestCase(test.GuiTestCase):
         self.assertEqual(new_positions, ini_positions)
 
         test.gui_loop(0.1)
-
-    def test_icon_position(self):
-        """ Test the position of the fold/collapse icon """
-        pass
 
 
 if __name__ == "__main__":
