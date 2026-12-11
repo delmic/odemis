@@ -606,6 +606,13 @@ class SparcAcquisitionGUIData(MicroscopyGUIData):
         # Set of current acquisition recipes. It is saved as MD_ACQ_RECIPES metadata of the acquired streams.
         self.recipes = set()
 
+        # ROI manager: shared VA which stores all EditableShape (ROIs) drawn in the SEM view
+        self.shapes = model.ListVA([])
+        # Shared VA which stores the shape to copy object of a canvas
+        self.shape_to_copy = model.VigilantAttribute(None, readonly=True)
+        # Toggle between Sparc2ROIManagerScanPatternsTab and Sparc2ROIManagerROIsTab
+        self.active_roi_manager_tab = model.VAEnumerated(None, choices={None: ""})
+
 
 class ChamberGUIData(MicroscopyGUIData):
 

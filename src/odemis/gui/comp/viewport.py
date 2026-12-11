@@ -884,6 +884,16 @@ class LiveViewport(MicroscopeViewport):
         else:
             self.canvas.abilities.discard(CAN_FOCUS)
 
+
+class SparcLiveViewport(LiveViewport):
+    """
+    LiveViewport for the SEM view of the SPARC acquisition tab. It additionally
+    allows to draw multiple ROIs, which are listed in the ROI manager.
+    """
+
+    canvas_class = miccanvas.SparcAcquisitionCanvas
+
+
 class FeatureOverviewViewport(MicroscopeViewport):
     """
     LiveViewport dedicated to show overview map area with bookmarked features.

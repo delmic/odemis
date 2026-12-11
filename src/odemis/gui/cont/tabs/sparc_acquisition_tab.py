@@ -45,6 +45,7 @@ from odemis.acq.stream import (
     TemporalSpectrumStream,
 )
 from odemis.gui.comp import popup
+from odemis.gui.comp.sparc2_roi_manager_panel import Sparc2ROIManagerPanel
 from odemis.gui.comp.viewport import (
     MicroscopeViewport,
     PlotViewport,
@@ -58,13 +59,26 @@ from odemis.gui.cont.settings import (
 )
 from odemis.gui.cont.stream_bar import SparcStreamsController
 from odemis.gui.cont.tabs.tab import Tab
-from odemis.gui.model import TOOL_ACT_ZOOM_FIT, TOOL_NONE, TOOL_SPOT
+from odemis.gui.model import (
+    TOOL_ACT_ZOOM_FIT,
+    TOOL_NONE,
+    TOOL_RECTANGLE,
+    TOOL_ROI,
+    TOOL_SPOT,
+)
 from odemis.gui.util import call_in_wx_main
 
 
 class SparcAcquisitionTab(Tab):
     def __init__(self, name, button, panel, main_frame, main_data):
         tab_data = guimod.SparcAcquisitionGUIData(main_data)
+        # The ROI manager is only available on the SPARC2
+        has_roi_manager = main_data.role == "sparc2"
+        if has_roi_manager:
+            # Tools to draw (TOOL_RECTANGLE) and edit (TOOL_ROI) the ROIs of the ROI manager.
+            # Must be set before the viewports are created, as their canvas only creates the
+            # overlays of the available tools.
+            tab_data.tool.choices = tab_data.tool.choices | {TOOL_RECTANGLE, TOOL_ROI}
         super(SparcAcquisitionTab, self).__init__(name, button, panel, main_frame, tab_data)
         self.set_label("ACQUISITION")
 
@@ -216,12 +230,32 @@ class SparcAcquisitionTab(Tab):
         # Toolbar
         self.tb = self.panel.sparc_acq_toolbar
         for t in guimod.TOOL_ORDER:
-            if t in tab_data.tool.choices:
+            # The ROI tool is added together with the other ROI manager tools
+            if t in tab_data.tool.choices and t != TOOL_ROI:
                 self.tb.add_tool(t, tab_data.tool)
+        if has_roi_manager:
+            self.tb.add_tool(TOOL_RECTANGLE, tab_data.tool)
+            self.tb.add_tool(TOOL_ROI, tab_data.tool)
         self.tb.add_tool(TOOL_ACT_ZOOM_FIT, self.view_controller.fitViewToContent)
         # TODO: autofocus tool if there is an ebeam-focus
 
         tab_data.tool.subscribe(self.on_tool_change)
+
+        # ROI manager, which lists the ROIs drawn in the SEM view
+        if has_roi_manager:
+            self._roi_manager = Sparc2ROIManagerPanel(
+                panel.pnl_roi_manager,
+                tab_data,
+                main_frame,
+                panel.btn_pnl_roi_manager,
+                panel.btn_detach_roi_manager,
+                panel.vp_sparc_tl.canvas,
+                self.tb,
+            )
+        else:
+            self._roi_manager = None
+            panel.pnl_roi_manager_housing.Hide()
+            panel.pnl_roi_manager.Hide()
 
         # Will show the e-beam "gun exciter" settings (for pulsed e-beam), if available, otherwise will do nothing
         self._gun_exciter_ctrl = GunExciterSettingsController(panel, tab_data)
@@ -402,6 +436,9 @@ class SparcAcquisitionTab(Tab):
 
         self._ebeam_blanker_ctrl.enable(not is_acquiring)
         self.tb.enable(not is_acquiring)
+        if self._roi_manager:
+            # The ROI tools are only enabled in some cases, so restore their state
+            self._roi_manager.update_tools()
         self._recipes_controller.import_btn.Enable(not is_acquiring)
         self._recipes_controller.export_btn.Enable(not is_acquiring)
         self.panel.vp_sparc_tl.Enable(not is_acquiring)
@@ -513,6 +550,8 @@ class SparcAcquisitionTab(Tab):
     def Show(self, show=True):
         assert (show != self.IsShown())  # we assume it's only called when changed
         super(SparcAcquisitionTab, self).Show(show)
+        if self._roi_manager:
+            self._roi_manager.on_tab_show(show)
 
         # pause streams when not displayed
         if not show:
