@@ -71,13 +71,10 @@ class PnlTabCorrelationTest(unittest.TestCase):
             "fp_meteor_correlation",
             "ctrl_enable_correlation",
             "ctrl_auto_resize_view",
-            "cmb_correlation_reference",
-            "cmb_correlation_stream",
             "dxy_step_cntrl",
             "dr_step_cntrl",
             "dpx_step_cntrl",
             "btn_reset_correlation",
-            "btn_correlate",
             "btn_export",
         )
 
@@ -100,10 +97,6 @@ class PnlTabCorrelationTest(unittest.TestCase):
         self.assertEqual(
             self.panel.btn_reset_correlation.GetForegroundColour(),
             wx.Colour(theme.button_text),
-        )
-        self.assertEqual(
-            self.panel.btn_correlate.GetForegroundColour(),
-            wx.Colour(theme.button_text_contrast),
         )
         self.assertEqual(
             self.panel.btn_export.GetForegroundColour(),

@@ -22,7 +22,7 @@ import numpy
 from odemis import model
 from odemis.dataio.tiff import read_data
 from odemis.util.spot import MaximaFind
-from odemis.util.transform import AffineTransform, alt_transformation_matrix_to_implicit, _rotation_matrix_from_angle
+from odemis.util.transform import AffineTransform, alt_transformation_matrix_to_implicit, rotation_matrix_from_angle
 from plugins.chromatic_correction import (BEAD_QUANTITY, TOLERANCE,
                                           find_corresponding_points, get_chromatic_correction_dict)
 
@@ -61,7 +61,7 @@ class TestChromaticAberrationCorrection(unittest.TestCase):
             rotation = affine_set["rotation"]
             translation = affine_set["translation"]
             # Modify the reference points based on provided affine set
-            r_m = _rotation_matrix_from_angle(rotation)
+            r_m = rotation_matrix_from_angle(rotation)
             shear_m = numpy.array([[1, shear], [0, 1]])
             points_mod = translation + scale * ((r_m @ (shear_m @ points_ref.transpose())).transpose())
             # Compute the transformation values between the reference and the modified points

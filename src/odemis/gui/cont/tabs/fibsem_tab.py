@@ -23,7 +23,7 @@ import collections
 import logging
 import math
 from concurrent.futures import CancelledError
-from typing import Dict, List
+from typing import Dict
 
 import numpy
 import wx
@@ -39,19 +39,19 @@ from odemis.acq.stream import (
     LiveStream,
     SEMStream,
     StaticFIBStream,
-    StaticStream,
+    StaticSEMStream,
 )
 from odemis.gui import conf
 from odemis.gui.comp.buttons import BTN_TOGGLE_COMPLETE, BTN_TOGGLE_OFF, BTN_TOGGLE_PROGRESS
 from odemis.gui.conf.data import get_local_vas
 from odemis.gui.cont import milling, settings
 from odemis.gui.cont.acquisition.cryo_acq import CryoAcquiController
+from odemis.gui.cont.cryo_overview import SEM_FRAME, CryoOverviewViewController
 from odemis.gui.cont.features import CryoFeatureController
 from odemis.gui.cont.stream_bar import CryoFIBAcquiredStreamsController, CryoStreamsController
 from odemis.gui.cont.tabs.tab import Tab
-from odemis.gui.model import TabName, TOOL_ACT_ZOOM_FIT
+from odemis.gui.model import TOOL_ACT_ZOOM_FIT
 from odemis.gui.util import call_in_wx_main
-from odemis.util.dataio import data_to_static_streams
 from odemis.util.licences import LICENCE_FIBSEM_ENABLED
 
 
@@ -179,6 +179,11 @@ class FibsemTab(Tab):
             static=True,
         )
 
+        # Overview images of the project, in the SEM frame (FM images moved onto the SEM)
+        self._overview_view_controller = CryoOverviewViewController(
+            main_data, tab_data.views.value[2], SEM_FRAME, (model.MD_AT_FLUO, model.MD_AT_EM),
+            self._acquired_stream_controller, panel.vp_secom_bl.canvas)
+
         # milling pattern controls
         self.milling_task_controller = milling.MillingTaskController(tab_data, panel, self)
         self.automation_controller = milling.AutomatedMillingController(tab_data, panel, self)
@@ -212,7 +217,7 @@ class FibsemTab(Tab):
             self.panel.ctrl_trenching_angle.Show(False)
 
         self._update_angle_controls()
-        self.tab_data_model.streams.subscribe(self._remove_deleted_acquired_streams)
+        self.tab_data_model.streams.subscribe(self._on_streams_change)
 
     @call_in_wx_main
     def _on_view(self, view):
@@ -292,7 +297,7 @@ class FibsemTab(Tab):
              {"name": "Overview",
               "cls": guimod.FeatureOverviewView,
               "stage": main_data.stage,
-              "stream_classes": StaticStream,
+              "stream_classes": StaticSEMStream,
               }),
             (viewports[3],
              {"name": "FeatureView",
@@ -303,82 +308,19 @@ class FibsemTab(Tab):
         return vpv
 
     @call_in_wx_main
-    def load_overview_data(self, data):
-        # Create streams from data
-        streams = data_to_static_streams(data)
-        bbox = (None, None, None, None)  # ltrb in m
-        for s in streams:
-            s.name.value = "Overview " + s.name.value
-            # Add the static stream to the streams list of the model and also to the overviewStreams to easily
-            # distinguish between it and other acquired streams
-            self.tab_data_model.overviewStreams.value.append(s)
-            self.tab_data_model.streams.value.insert(0, s)
-            self._acquired_stream_controller.showOverviewStream(s)
-
-            # Compute the total bounding box
-            try:
-                s_bbox = s.getBoundingBox()
-            except ValueError:
-                continue  # Stream has no data (yet)
-            if bbox[0] is None:
-                bbox = s_bbox
-            else:
-                bbox = (min(bbox[0], s_bbox[0]), min(bbox[1], s_bbox[1]),
-                        max(bbox[2], s_bbox[2]), max(bbox[3], s_bbox[3]))
-
-        # Recenter to the new content only
-        if bbox[0] is not None:
-            self.panel.vp_secom_bl.canvas.fit_to_bbox(bbox)
-
-        # sync overview streams with correlation tab
-        if len(streams) > 0 and self.main_data.role == "meteor":
-            correlation_tab = self.main_data.getTabByName(TabName.METEOR_CORRELATION)
-            correlation_tab.correlation_controller.add_streams(streams)
-
-    def add_overview_streams(self, streams: List[StaticStream]):
+    def _on_streams_change(self, streams: list) -> None:
         """
-        Show already created overview streams (eg, acquired in the Localization tab)
-        in the Overview view. Must be called in the main GUI thread.
-        :param streams: list of StaticStream to add as overview streams
+        Called when the streams of the tab change: save the settings of the live streams, as an
+        acquisition might have been done.
+        :param streams: updated list of tab streams
         """
-        # Prevent _remove_deleted_acquired_streams from being called while updating the lists
-        self._stop_streams_subscriber()
-        for s in streams:
-            self.tab_data_model.overviewStreams.value.append(s)
-            self.tab_data_model.streams.value.insert(0, s)
-            self._acquired_stream_controller.showOverviewStream(s)
-        self._start_streams_subscriber()
-
-    @call_in_wx_main
-    def _remove_deleted_acquired_streams(self, streams):
-        """
-        Filter out deleted acquired streams (features and overview) from their respective origin
-        :param streams: list(Stream) updated list of tab streams
-        """
-        # Get all acquired streams from features list and overview streams
         acquired_streams = set()
         for feature in self.tab_data_model.main.features.value:
             acquired_streams.update(feature.streams.value)
-        acquired_streams.update(self.tab_data_model.overviewStreams.value)
-
-        unused_streams = acquired_streams.difference(set(streams))
-
-        for st in unused_streams:
-            if st in self.tab_data_model.overviewStreams.value:
-                self.tab_data_model.overviewStreams.value.remove(st)
-                # Remove from chamber tab too
-                chamber_tab = self.main_data.getTabByName(TabName.CRYOSECOM_CHAMBER)
-                chamber_tab.remove_overview_streams([st])
 
         # Update and save the used stream settings on acquisition
         if acquired_streams:
             self._streambar_controller.update_stream_settings()
-
-    def _stop_streams_subscriber(self):
-        self.tab_data_model.streams.unsubscribe(self._remove_deleted_acquired_streams)
-
-    def _start_streams_subscriber(self):
-        self.tab_data_model.streams.subscribe(self._remove_deleted_acquired_streams)
 
     def on_dbl_click(self, evt):
 

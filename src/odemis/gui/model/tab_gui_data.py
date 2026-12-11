@@ -256,8 +256,6 @@ class CryoGUIData(MicroscopyGUIData):
                 "Expected a microscope role of 'meteor' but found it to be %s." % main.role)
         super().__init__(main)
 
-        # the streams to correlate among all streams in .streams
-        self.selected_stream = model.VigilantAttribute(None)
         # point on FIB stream to locate sample surface
         # self.fib_surface_point = model.VigilantAttribute(None)
         # Output of 3DCT
@@ -434,8 +432,6 @@ class CryoLocalizationGUIData(CryoGUIData):
         self.zStackActive = model.BooleanVA(value=False)
         # the streams to acquire among all streams in .streams
         self.acquisitionStreams = model.ListVA()
-        # the static overview map streams, among all streams in .streams
-        self.overviewStreams = model.ListVA()
         # for the filename
         config = conf.get_acqui_conf()
         self.filename = model.StringVA(create_filename(
@@ -477,8 +473,6 @@ class CryoFIBSEMGUIData(CryoGUIData):
         self.autofocus_active = BooleanVA(False)
         # the streams to acquire among all streams in .streams
         self.acquisitionStreams = model.ListVA()
-        # the static overview map streams, among all streams in .streams
-        self.overviewStreams = model.ListVA()
         # for the filename
         config = conf.get_acqui_conf()
         self.filename = model.StringVA(create_filename(
@@ -514,9 +508,6 @@ class CryoCorrelationGUIData(CryoGUIData):
         tools = {TOOL_NONE, TOOL_RULER}
         # Update the tool selection with the new tool list
         self.tool.choices = tools
-
-        # the streams to correlate among all streams in .streams
-        self.selected_stream = model.VigilantAttribute(None)
 
         # for export tool
         self.acq_fileinfo = VigilantAttribute(None)  # a FileInfo

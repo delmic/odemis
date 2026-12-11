@@ -41,6 +41,8 @@ from odemis.acq.feature import (
     feature_decoder,
 )
 from odemis.acq.move import Posture
+from odemis.acq.stream import StaticFluoStream, StaticSEMStream
+from odemis.gui.cont.cryo_overview import CryoOverviewController
 from odemis.gui.cont.cryo_project import (
     get_feature_dir,
     sanitize_feature_name,
@@ -71,7 +73,10 @@ class TestCryoProject(unittest.TestCase):
         self.project_json_v1_0 = Path(acq_test.__file__).parent / "test-cryo-project-v1_0.json"
         self.main_data = SimpleNamespace(
             tab=model.VigilantAttribute(SimpleNamespace(conf=SimpleNamespace(pj_last_path=self.test_dir))),
-            features=model.ListVA(), overviews=model.ListVA())
+            features=model.ListVA(), overviews=model.ListVA(),
+            overview_corrections=model.VigilantAttribute({}), frame_corrections=model.VigilantAttribute({}),
+            is_viewer=True)  # The controller doesn't save by itself: the tests call save_project()
+        self.main_data.overview_controller = CryoOverviewController(self.main_data)
 
     def tearDown(self) -> None:
         """Clean up temporary directory after each test."""
@@ -117,7 +122,7 @@ class TestCryoProject(unittest.TestCase):
         main_data = MagicMock()
         main_data.tab.value.conf.pj_last_path = project_dir
         main_data.features.value = [feature_decoder(feature) for feature in project_data["features"]]
-        main_data.overviews.value = project_data["overviews"]
+        main_data.overview_controller.get_project_overview_entries.return_value = project_data["overviews"]
         save_project(main_data)
         # Check if correctly converted to new project, and if that project file is openable
         reloaded_project_data = read_project_file(project_dir / PROJECT_NAME)
@@ -168,6 +173,44 @@ class TestCryoProject(unittest.TestCase):
             feature = feature_decoder(feature_data)
             self.assertEqual(feature.fm_focus_position.value,
                              {Posture.FM_IMAGING: feature_data["fm_focus_position"][Posture.FM_IMAGING.value]})
+        # Older projects have no corrections
+        self.assertEqual(project_data["overview_corrections"], {})
+        self.assertEqual(project_data["frame_corrections"], {})
+
+    def test_overview_corrections_roundtrip(self):
+        """The overview streams and both corrections are saved and loaded back, with relative filenames on disk."""
+        sem_file = str(self.test_dir / "1-overview.ome.tiff")
+        fm_file = str(self.test_dir / "2-overview.ome.tiff")
+
+        def make_da(filename: str, index: int) -> model.DataArray:
+            """
+            Create a small image with file information.
+            :param filename: the MD_FILENAME of the image
+            :param index: the MD_IN_FILE_INDEX of the image
+            :returns: the image
+            """
+            return model.DataArray(numpy.zeros((4, 4), dtype=numpy.uint16),
+                                   {model.MD_FILENAME: filename, model.MD_IN_FILE_INDEX: index})
+
+        self.main_data.overviews.value = [StaticSEMStream("sem", make_da(sem_file, 0)),
+                                          StaticFluoStream("fm0", make_da(fm_file, 0)),
+                                          StaticFluoStream("fm1", make_da(fm_file, 1))]
+        md = {model.MD_POS_COR: (1e-6, -2e-6), model.MD_ROTATION_COR: 0.01, model.MD_PIXEL_SIZE_COR: (1.01, 1.01)}
+        overview_corrections = {(sem_file, 0): {"metadata": md, "reference": [(fm_file, 1)]}}
+        frame_corrections = {((model.MD_AT_EM, Posture.SEM_IMAGING), (model.MD_AT_FLUO, Posture.FM_IMAGING)): {"metadata": md, "pivot": (1e-3, 2e-3)},
+                             ((model.MD_AT_EM, Posture.MILLING), (model.MD_AT_FLUO, Posture.FM_IMAGING)): {"metadata": md, "pivot": (0.0, 0.0)}}
+        self.main_data.overview_corrections.value = overview_corrections
+        self.main_data.frame_corrections.value = frame_corrections
+
+        save_project(self.main_data)
+        saved = read_project_file(self.test_dir / PROJECT_NAME)
+        self.assertEqual(saved["overview_corrections"][0][IMG_FILENAME], "1-overview.ome.tiff")
+        self.assertEqual(saved["frame_corrections"][1]["moving"]["posture"], Posture.MILLING.value)
+        project_data = load_project(self.test_dir)
+        self.assertEqual(project_data["overviews"], [{IMG_FILENAME: sem_file, IMG_IN_FILE_IDS: [0]},
+                                                     {IMG_FILENAME: fm_file, IMG_IN_FILE_IDS: [0, 1]}])
+        self.assertEqual(project_data["overview_corrections"], overview_corrections)
+        self.assertEqual(project_data["frame_corrections"], frame_corrections)
 
     def test_feature_path(self):
         """Tests that the feature path is not stored, but derived from the feature directory on load."""
@@ -176,7 +219,7 @@ class TestCryoProject(unittest.TestCase):
         main_data = MagicMock()
         main_data.tab.value.conf.pj_last_path = self.test_dir
         main_data.features.value = [feature]
-        main_data.overviews.value = []
+        main_data.overview_controller.get_project_overview_entries.return_value = []
 
         save_project(main_data)
         self.assertNotIn("path", read_project_file(self.test_dir / PROJECT_NAME)["features"][0])
@@ -260,7 +303,7 @@ class TestCryoProject(unittest.TestCase):
         main_data = MagicMock()
         main_data.tab.value.conf.pj_last_path = self.test_dir
         main_data.features.value = [feature]
-        main_data.overviews.value = []
+        main_data.overview_controller.get_project_overview_entries.return_value = []
 
         save_project(main_data)
         feature_data = load_project(self.test_dir)["features"][0]
@@ -277,7 +320,7 @@ class TestCryoProject(unittest.TestCase):
         main_data = MagicMock()
         main_data.tab.value.conf.pj_last_path = self.test_dir
         main_data.features.value = [feature]
-        main_data.overviews.value = []
+        main_data.overview_controller.get_project_overview_entries.return_value = []
 
         save_project(main_data)
         feature_data = load_project(self.test_dir)["features"][0]
