@@ -124,6 +124,34 @@ class TestTUCamSelect(unittest.TestCase):
             self._open("fake:NOTEXIST")
 
 
+class TestTUCamHub(unittest.TestCase):
+    """
+    Test creating several cameras as children of the same component (on the simulator).
+    """
+
+    def test_two_cameras(self):
+        hub = tucsen.TUCamHub("hub", "hub", children={
+            "ccd1": {"name": "cam1", "role": "ccd1", "device": "fake:FAKE123456"},
+            "ccd2": {"name": "cam2", "role": "ccd2", "device": "fake:FAKE654321"},
+        })
+        try:
+            cams = {c.name: c for c in hub.children.value}
+            self.assertEqual(set(cams), {"cam1", "cam2"})
+            self.assertIn("FAKE123456", cams["cam1"].hwVersion)
+            self.assertIn("FAKE654321", cams["cam2"].hwVersion)
+            for cam in cams.values():
+                self.assertEqual(cam.data.get().shape[::-1], cam.resolution.value)
+        finally:
+            hub.terminate()
+
+    def test_bad_child(self):
+        with self.assertRaises(model.HwError):
+            tucsen.TUCamHub("hub", "hub", children={
+                "ccd1": {"name": "cam1", "role": "ccd1", "device": "fake:FAKE123456"},
+                "ccd2": {"name": "cam2", "role": "ccd2", "device": "fake:NOTEXIST"},
+            })
+
+
 class TestTUCamMaxRes(unittest.TestCase):
     """
     Test the max_res argument of TUCam.
