@@ -84,7 +84,7 @@ class TestFibsemOSMillingManager(unittest.TestCase):
         fibsemos_milling_manager = fibsemos.FibsemOSMillingTaskManager()
         # Keep this test purely about time estimation; don't start a milling run.
         fibsemos_milling_manager.milling_stages = fibsemos.convert_milling_tasks_to_milling_stages(
-            list(self.milling_tasks.values())
+            list(self.milling_tasks.values()), self.feature.reference_image
         )
 
         # check that the estimated time is greater than 0

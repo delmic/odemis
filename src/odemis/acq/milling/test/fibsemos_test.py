@@ -73,6 +73,10 @@ from odemis.driver import simulated
 logging.basicConfig(format="%(asctime)s  %(levelname)-7s %(module)-15s: %(message)s")
 logging.getLogger().setLevel(logging.DEBUG)
 
+MILLING_REFERENCE_IMAGE = model.DataArray(
+    numpy.zeros((100, 100), dtype=numpy.uint8), metadata={model.MD_PIXEL_SIZE: (10e-6, 10e-6)})
+
+
 # Create dummy parameter objects to pass into converter functions.
 def create_rectangle_pattern_params(spot_size_correction=0.0):
     return RectanglePatternParameters(
@@ -213,15 +217,14 @@ class TestConvertMillingSettings(unittest.TestCase):
             current=1e-9,
             voltage=30000,
             mode="Serial",
-            field_of_view=80e-6,
             align=True
         )
-        converted = convert_milling_settings(dummy_settings)
+        converted = convert_milling_settings(dummy_settings, 200e-6)
         # Validate that the converted settings match
         self.assertAlmostEqual(converted.milling_current, dummy_settings.current.value)
         self.assertAlmostEqual(converted.milling_voltage, dummy_settings.voltage.value)
         self.assertEqual(converted.patterning_mode, dummy_settings.mode.value)
-        self.assertAlmostEqual(converted.hfw, dummy_settings.field_of_view.value)
+        self.assertAlmostEqual(converted.hfw, 200e-6)
         # preset string must be set and match voltage/current formatting
         self.assertEqual(converted.preset, "30 keV; 1 nA")
 
@@ -242,7 +245,6 @@ class TestConvertTaskToMillingStage(unittest.TestCase):
             current=1e-9,
             voltage=30000,
             mode="Serial",
-            field_of_view=80e-6,
             align=True
         )
         # Create a rectangle pattern parameter instance
@@ -256,7 +258,7 @@ class TestConvertTaskToMillingStage(unittest.TestCase):
         )
 
         alignment_area = (0.1, 0.2, 0.4, 0.45)
-        stage = convert_task_to_milling_stage(dummy_task, alignment_area=alignment_area)
+        stage = convert_task_to_milling_stage(dummy_task, 200e-6, alignment_area=alignment_area)
         # Check that stage has been constructed correctly.
         self.assertEqual(stage.name, dummy_task.name)
         # Check milling settings conversion
@@ -294,14 +296,12 @@ class TestConvertMillingTasksToMillingStages(unittest.TestCase):
             current=1e-9,
             voltage=30000,
             mode="Serial",
-            field_of_view=80e-6,
             align=False
         )
         dummy_milling2 = MillingSettings(
             current=2e-9,
             voltage=5000,
             mode="Parallel",
-            field_of_view=150e-6,
             align=True
         )
         pattern_param1 = create_trench_pattern_params()
@@ -319,7 +319,8 @@ class TestConvertMillingTasksToMillingStages(unittest.TestCase):
         )
         tasks = [task1, task2]
         alignment_area = (0.2, 0.15, 0.6, 0.45)
-        stages = convert_milling_tasks_to_milling_stages(tasks, alignment_area=alignment_area)
+        reference_image = model.DataArray(numpy.zeros((100, 200)), metadata={model.MD_PIXEL_SIZE: (1e-6, 1e-6)})
+        stages = convert_milling_tasks_to_milling_stages(tasks, reference_image, alignment_area=alignment_area)
         self.assertEqual(len(stages), 2)
         # Check names and basic settings of each stage
         self.assertEqual(stages[0].name, task1.name)
@@ -328,6 +329,7 @@ class TestConvertMillingTasksToMillingStages(unittest.TestCase):
         self.assertIsInstance(stages[0].pattern, BasePattern)
         self.assertIsInstance(stages[1].pattern, BasePattern)
         for stage in stages:
+            self.assertAlmostEqual(stage.milling.hfw, 200e-6)
             self.assertEqual(stage.alignment.rect.left, alignment_area[0])
             self.assertEqual(stage.alignment.rect.top, alignment_area[1])
             self.assertAlmostEqual(stage.alignment.rect.width, 0.4)
@@ -337,11 +339,11 @@ class TestConvertMillingTasksToMillingStages(unittest.TestCase):
             self, pattern: CompositeRectanglePatternParameters) -> 'FibsemMillingStage':
         """Assert that all generated rectangles share one milling stage."""
         milling = MillingSettings(
-            current=60e-12, voltage=30000, field_of_view=80e-6, align=True)
+            current=60e-12, voltage=30000, align=True)
         task = MillingTaskSettings(
             name=pattern.name.value, milling=milling, patterns=[pattern])
 
-        stages = convert_milling_tasks_to_milling_stages([task])
+        stages = convert_milling_tasks_to_milling_stages([task], MILLING_REFERENCE_IMAGE)
 
         self.assertEqual(len(stages), 1)
         stage = stages[0]
@@ -369,13 +371,13 @@ class TestConvertMillingTasksToMillingStages(unittest.TestCase):
 
     def test_ruler_in_task_with_multiple_patterns(self) -> None:
         """Convert a ruler within a task that contains other pattern types."""
-        milling = MillingSettings(current=60e-12, voltage=30000, field_of_view=80e-6, align=False)
+        milling = MillingSettings(current=60e-12, voltage=30000, align=False)
         ruler = RulerPatternParameters(width=2e-6, height=10e-6, depth=0.5e-6,
                                        spacing=10e-6, num_graduations=6)
         task = MillingTaskSettings(name="Mixed", milling=milling,
                                    patterns=[create_trench_pattern_params(), ruler,
                                              create_rectangle_pattern_params()])
-        stages = convert_milling_tasks_to_milling_stages([task])
+        stages = convert_milling_tasks_to_milling_stages([task], MILLING_REFERENCE_IMAGE)
         self.assertEqual(len(stages), 3)
         self.assertIsInstance(stages[0].pattern, TrenchPattern)
         self.assertEqual(len(stages[1].patterns), 12)
@@ -383,7 +385,7 @@ class TestConvertMillingTasksToMillingStages(unittest.TestCase):
                             for stage in stages[1:]))
         self.assertTrue(all(not stage.alignment.enabled for stage in stages))
         task.selected = False
-        self.assertEqual(convert_milling_tasks_to_milling_stages([task]), [])
+        self.assertEqual(convert_milling_tasks_to_milling_stages([task], MILLING_REFERENCE_IMAGE), [])
 
     def test_notch_uses_one_milling_stage(self) -> None:
         """Send all notch rectangles in one milling stage."""
@@ -400,7 +402,7 @@ class TestConvertMillingTasksToMillingStages(unittest.TestCase):
             thickness=4e-6, depth=3e-6)
 
         stage = self.assert_composite_pattern_uses_one_stage(pattern)
-        self.assertEqual(stage.milling.hfw, 960e-6)
+        self.assertAlmostEqual(stage.milling.hfw, 1e-3)
         rotated_rectangles = [rectangle for rectangle in stage.pattern.define()
                               if rectangle.rotation]
         self.assertEqual(len(rotated_rectangles), 1)
@@ -442,16 +444,16 @@ class TestCompositeSpotSizeCorrection(unittest.TestCase):
         self.ruler = RulerPatternParameters(
             width=2e-6, height=6e-6, depth=0.5e-6, spacing=10e-6,
             num_graduations=2, center=(3e-6, -4e-6), spot_size_correction=20e-9)
-        milling = MillingSettings(current=60e-12, voltage=30000, field_of_view=80e-6)
+        milling = MillingSettings(current=60e-12, voltage=30000)
         self.task = MillingTaskSettings(name="Ruler", milling=milling, patterns=[self.ruler])
 
     def assert_spot_size_correction_applied(
             self, pattern: CompositeRectanglePatternParameters, correction: float) -> None:
         """Assert correction of every generated rectangle's lateral dimensions."""
         pattern.spot_size_correction.value = correction
-        milling = MillingSettings(current=60e-12, voltage=30000, field_of_view=80e-6)
+        milling = MillingSettings(current=60e-12, voltage=30000)
         task = MillingTaskSettings(name=pattern.name.value, milling=milling, patterns=[pattern])
-        stage = convert_milling_tasks_to_milling_stages([task])[0]
+        stage = convert_milling_tasks_to_milling_stages([task], MILLING_REFERENCE_IMAGE)[0]
         rectangles = pattern.generate()
 
         self.assertEqual(len(stage.patterns), len(rectangles))
@@ -489,20 +491,20 @@ class TestCompositeSpotSizeCorrection(unittest.TestCase):
         """Reject a correction equal to the graduation height."""
         self.ruler.spot_size_correction.value = self.ruler.generate()[0].height.value
         with self.assertRaises(ValueError):
-            convert_milling_tasks_to_milling_stages([self.task])
+            convert_milling_tasks_to_milling_stages([self.task], MILLING_REFERENCE_IMAGE)
 
     def test_correction_exceeding_graduation_height_is_rejected(self) -> None:
         """Reject a correction greater than the graduation height."""
         self.ruler.spot_size_correction.value = 1.25 * self.ruler.generate()[0].height.value
         with self.assertRaises(ValueError):
-            convert_milling_tasks_to_milling_stages([self.task])
+            convert_milling_tasks_to_milling_stages([self.task], MILLING_REFERENCE_IMAGE)
 
     def test_correction_exceeding_short_graduation_width_is_rejected(self) -> None:
         """Reject a correction greater than a short graduation width."""
         self.ruler.width.value = 20e-9  # Long ticks are 20 nm, short ticks are 15 nm.
         self.ruler.spot_size_correction.value = 16e-9
         with self.assertRaises(ValueError):
-            convert_milling_tasks_to_milling_stages([self.task])
+            convert_milling_tasks_to_milling_stages([self.task], MILLING_REFERENCE_IMAGE)
 
 
 def create_tescan_metadata() -> dict:

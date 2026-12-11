@@ -37,27 +37,42 @@ from odemis.acq.milling.patterns import (
 class MillingSettings:
     """Represents milling settings for a single milling task"""
 
-    def __init__(self, current: float, voltage: float, field_of_view: float, mode: str = "Serial", channel: str = "ion", align: bool = True):
+    def __init__(self, current: float, voltage: float, mode: str = "Serial", channel: str = "ion",
+                 align: bool = True) -> None:
+        """Initialize the settings that can differ between milling tasks.
+
+        :param current: Milling beam current.
+        :param voltage: Milling beam voltage.
+        :param mode: Pattern execution mode.
+        :param channel: Beam used for milling.
+        :param align: Align the reference image at the milling current.
+        """
         self.current = model.FloatContinuous(current, unit="A", range=(20e-12, 120e-9))
         self.voltage = model.FloatContinuous(voltage, unit="V", range=(0, 30e3))
-        self.field_of_view = model.FloatContinuous(field_of_view, unit="m", range=(50e-06, 960e-06))
         self.mode = model.StringEnumerated(mode, choices={"Serial", "Parallel"})
         self.channel = model.StringEnumerated(channel, choices={"ion"})
         self.align = model.BooleanVA(align) # align at the milling current
 
     def to_dict(self) -> dict:
+        """Serialize the task settings.
+
+        :returns: Settings without a task-specific field of view.
+        """
         return {"current": self.current.value,
                 "voltage": self.voltage.value,
-                "field_of_view": self.field_of_view.value,
                 "mode": self.mode.value,
                 "channel": self.channel.value,
                 "align": self.align.value}
 
     @staticmethod
     def from_dict(data: dict) -> "MillingSettings":
+        """Load settings, ignoring field widths stored by older versions.
+
+        :param data: Saved task settings.
+        :returns: Settings whose field of view will come from the feature reference.
+        """
         return MillingSettings(current=data["current"],
                                 voltage=data["voltage"],
-                                field_of_view=data["field_of_view"],
                                 mode=data.get("mode", "Serial"),
                                 channel=data.get("channel", "ion"),
                                 align=data.get("align", True)
