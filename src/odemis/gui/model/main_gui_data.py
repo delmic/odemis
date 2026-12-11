@@ -272,6 +272,10 @@ class MainGUIData(object):
         # Indicates whether the microscope is milling
         self.is_milling = model.BooleanVA(False)
 
+        # Indicates whether the e-beam focus follows the stage Z moves, to keep the e-beam in focus.
+        # Only has an effect if there is a stage and an e-beam focus.
+        self.ebeam_focus_follows_stage = model.BooleanVA(False)
+
         # Probability (0->1) that the acquired data is collected by the DataCollector.
         # Updated by the GUI whenever the data sharing settings are changed.
         self.data_collection_probability = model.FloatContinuous(

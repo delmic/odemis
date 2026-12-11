@@ -19,7 +19,6 @@ see http://www.gnu.org/licenses/.
 
 """
 
-from odemis.gui.util import wx_adapter
 import Pyro4.errors
 import argparse
 import logging
@@ -41,6 +40,7 @@ from odemis.gui.layout.components.panel_tab_sparc_align import PnlTabSparcAlign
 from odemis.gui.layout.components.panel_tab_sparc_chamber import PnlTabSparcChamber
 from odemis.gui.win.thoughts import show_important_thought_dialog
 from odemis.gui.cont import acquisition
+from odemis.gui.cont.actuators import EBeamFocusStageLinkController
 from odemis.gui.cont.menu import MenuController
 from odemis.gui.cont.temperature import TemperatureController
 from odemis.gui.util import call_in_wx_main
@@ -355,6 +355,14 @@ class OdemisGUIApp(wx.App):
             # To handle "Save snapshot" menu
             self._snapshot_controller = acquisition.SnapshotController(self.main_data,
                                                                        self.main_frame)
+
+            # To move the e-beam focus along with the stage Z, when requested by the user
+            if self.main_data.role in ("sparc2",) and self.main_data.stage and self.main_data.ebeam_focus:
+                self._ebeam_focus_link_controller = EBeamFocusStageLinkController(
+                    self.main_data.stage,
+                    self.main_data.ebeam_focus,
+                    self.main_data.ebeam_focus_follows_stage,
+                )
 
             # Update the logo if a non-default logo is defined
             if gui.logo:
