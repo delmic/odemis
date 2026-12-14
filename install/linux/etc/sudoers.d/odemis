@@ -1,10 +1,14 @@
-# Allow to start/stop odemis without password
-ALL    ALL = (root) NOPASSWD: /usr/bin/odemisd
+# Allow the members of the odemis group (ie, the users allowed to access the
+# back-end) to start/stop Odemis without password.
+# Note: odemisd itself is not allowed, as its arguments would allow to write any
+# file as root. The launcher only accepts a microscope file, and reads all the
+# other options from /etc/odemis.conf.
+%odemis    ALL = (root) NOPASSWD: /usr/bin/odemisd-start-daemon
 
 # these 2 are also needed to start/stop cleanly
-ALL    ALL = (root) NOPASSWD: /usr/bin/cgcreate -a \:odemis -g memory\:odemisd
-ALL    ALL = (root) NOPASSWD: /usr/bin/odemis-stop ""
+%odemis    ALL = (root) NOPASSWD: /usr/bin/cgcreate -a \:odemis -g memory\:odemisd
+%odemis    ALL = (root) NOPASSWD: /usr/bin/odemis-stop ""
 
 # To restart the UEye daemon if it has crashed
-ALL    ALL = (root) NOPASSWD: /usr/sbin/service ueyeusbdrc start
-ALL    ALL = (root) NOPASSWD: /usr/sbin/service ueyeusbdrc stop
+%odemis    ALL = (root) NOPASSWD: /usr/sbin/service ueyeusbdrc start
+%odemis    ALL = (root) NOPASSWD: /usr/sbin/service ueyeusbdrc stop

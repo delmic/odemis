@@ -37,7 +37,8 @@ logging.getLogger().setLevel(logging.DEBUG)
 # The config file might contain additional paths for finding odemis, so we
 # need to parse it and override the path before loading the rest
 
-DEFAULT_CONFIG = {"LOGLEVEL": "1"}
+# Must match the defaults of odemisd-start-daemon
+DEFAULT_CONFIG = {"LOGLEVEL": "1", "LOGFILE": "/var/log/odemis.log"}
 
 # Used to parse the back-end log, and display it nicely
 RE_MSG_BE_START = "Starting Odemis back-end"
@@ -114,7 +115,11 @@ def parse_config(configfile):
     return config
 
 
-odemis_config = parse_config("/etc/odemis.conf")
+ODEMIS_CONFIG_FILE = "/etc/odemis.conf"
+# Script to start the back-end as root (via sudo), without password
+BACKEND_LAUNCHER = "/usr/bin/odemisd-start-daemon"
+
+odemis_config = parse_config(ODEMIS_CONFIG_FILE)
 
 # Updates the python path if requested
 if "PYTHONPATH" in odemis_config:
@@ -358,13 +363,9 @@ class BackendStarter(object):
                 logging.warning("Failed to create cgroup for memory limitation: %s", ex)
 
         logging.info("Starting back-end...")
-        odemisd_cmd = ["sudo", "odemisd", "--daemonize",
-                 "--log-level", self._config["LOGLEVEL"],
-                 "--log-target", self._config["LOGFILE"],
-                 modelfile]
-        if self._config.get("MODEL_STRICT_SYNTAX", "").lower() in ("true", "1"):
-            odemisd_cmd.append("--strict-children")
-
+        # The launcher is allowed to run as root without password (sudoers rule),
+        # and reads the log and syntax options directly from odemis.conf.
+        odemisd_cmd = ["sudo", BACKEND_LAUNCHER, modelfile]
         logging.debug("Running: %s", " ".join(odemisd_cmd))
 
         # odemisd likes to start as root to be able to create /var/run files, but then
@@ -720,8 +721,6 @@ def main(args):
                         help="Model selector command (instead of using a model definition)")
     parser.add_argument('-n', '--nogui', dest='nogui', action='store_true',
                         help="Don't launch the GUI after the back end has started")
-    parser.add_argument('-l', '--log-target', dest='logtarget',
-                        help="Location of the back end log file")
 
     options = parser.parse_args(args[1:])
 
@@ -731,8 +730,6 @@ def main(args):
     # Use the log level for ourselves first
     try:
         loglevel = int(odemis_config["LOGLEVEL"])
-        if options.logtarget:
-            odemis_config['LOGFILE'] = options.logtarget
     except ValueError:
         loglevel = 1
         odemis_config["LOGLEVEL"] = "%d" % loglevel

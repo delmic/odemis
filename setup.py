@@ -86,6 +86,7 @@ if sys.platform.startswith('linux'):
                   ]
     # TODO: see if we could use entry_points instead
     scripts = ['install/linux/usr/bin/odemisd',
+               'install/linux/usr/bin/odemisd-start-daemon',
                'install/linux/usr/bin/odemis-cli',
                'install/linux/usr/bin/odemis-convert',
                'install/linux/usr/bin/odemis-gui',
