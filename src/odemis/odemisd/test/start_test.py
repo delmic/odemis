@@ -164,17 +164,29 @@ class StartTestCase(unittest.TestCase):
         # The back-end is stopped, so main() will start it, and then the GUI
         self._start_main([" ", SECOM_CONFIG])
 
+        # The GUI main frame is titled "Odemis", with " (development)" appended
+        # when not running a stable version (see OdemisGUIApp). Look for that
+        # exact title, and not just "Odemis": that would also match the hidden
+        # GDK client leader window (named after the program name), which exists
+        # before the main frame is shown, and is not reliably named on all systems.
+        win_title = odemis.__shortname__
+        if "-" in odemis.__version__:
+            win_title += " (development)"
+
         # Poll for the window to appear, rather than using a fixed sleep
         timeout = 60  # s
         end_time = time.monotonic() + timeout
         while time.monotonic() < end_time:
-            if find_window("Odemis"):
+            if find_window(win_title):
                 break
             if not self._start_proc.is_alive():
                 self.fail("odemis-start ended early with exit code %s" % (self._start_proc.exitcode,))
             time.sleep(1)
-
-        self.assertTrue(find_window("Odemis"))
+        else:
+            # Help debugging: report all the windows present
+            tree = subprocess.run(["xwininfo", "-root", "-tree"], capture_output=True, text=True)
+            self.fail("No window %r found after %d s. X windows:\n%s%s" %
+                      (win_title, timeout, tree.stdout, tree.stderr))
 
         calls = self._get_calls()
         # start.get_notify_object()
