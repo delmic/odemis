@@ -61,33 +61,31 @@ class MillingTaskTestCase(unittest.TestCase):
     def test_milling_settings(self):
         current = 100e-9
         voltage = 30e3
-        field_of_view = 400e-6
         mode = "Serial"
         channel = "ion"
-        milling_settings = MillingSettings(current, voltage, field_of_view, mode, channel)
+        milling_settings = MillingSettings(current, voltage, mode, channel)
 
         self.assertEqual(milling_settings.current.value, current)
         self.assertEqual(milling_settings.voltage.value, voltage)
-        self.assertEqual(milling_settings.field_of_view.value, field_of_view)
         self.assertEqual(milling_settings.mode.value, mode)
         self.assertEqual(milling_settings.channel.value, channel)
 
         dict_data = milling_settings.to_dict()
         self.assertEqual(dict_data["current"], current)
         self.assertEqual(dict_data["voltage"], voltage)
-        self.assertEqual(dict_data["field_of_view"], field_of_view)
         self.assertEqual(dict_data["mode"], mode)
         self.assertEqual(dict_data["channel"], channel)
 
+        dict_data["field_of_view"] = 80e-6  # Ignore legacy per-task fields.
         milling_settings_from_dict = MillingSettings.from_dict(dict_data)
+        self.assertNotIn("field_of_view", milling_settings_from_dict.to_dict())
         self.assertEqual(milling_settings_from_dict.current.value, current)
         self.assertEqual(milling_settings_from_dict.voltage.value, voltage)
-        self.assertEqual(milling_settings_from_dict.field_of_view.value, field_of_view)
         self.assertEqual(milling_settings_from_dict.mode.value, mode)
         self.assertEqual(milling_settings_from_dict.channel.value, channel)
 
     def test_milling_task_settings(self):
-        milling_settings = MillingSettings(100e-9, 30e3, 400e-6, "Serial", "ion")
+        milling_settings = MillingSettings(100e-9, 30e3, "Serial", "ion")
         trench_pattern = TrenchPatternParameters(1e-6, 1e-6, 100e-9, 1e-6, (0, 0))
         color = "#123456"
 
@@ -96,7 +94,6 @@ class MillingTaskTestCase(unittest.TestCase):
 
         self.assertEqual(milling_task_settings.milling.current.value, milling_settings.current.value)
         self.assertEqual(milling_task_settings.milling.voltage.value, milling_settings.voltage.value)
-        self.assertEqual(milling_task_settings.milling.field_of_view.value, milling_settings.field_of_view.value)
         self.assertEqual(milling_task_settings.milling.mode.value, milling_settings.mode.value)
         self.assertEqual(milling_task_settings.milling.channel.value, milling_settings.channel.value)
         self.assertEqual(milling_task_settings.color, color)
@@ -116,7 +113,6 @@ class MillingTaskTestCase(unittest.TestCase):
         milling_task_settings_from_dict = MillingTaskSettings.from_dict(dict_data)
         self.assertEqual(milling_task_settings_from_dict.milling.current.value, milling_settings.current.value)
         self.assertEqual(milling_task_settings_from_dict.milling.voltage.value, milling_settings.voltage.value)
-        self.assertEqual(milling_task_settings_from_dict.milling.field_of_view.value, milling_settings.field_of_view.value)
         self.assertEqual(milling_task_settings_from_dict.milling.mode.value, milling_settings.mode.value)
         self.assertEqual(milling_task_settings_from_dict.milling.channel.value, milling_settings.channel.value)
         self.assertEqual(milling_task_settings_from_dict.color, color)
@@ -127,12 +123,12 @@ class MillingTaskTestCase(unittest.TestCase):
         self.assertEqual(milling_task_settings_from_dict.patterns[0].center.value, trench_pattern.center.value)
 
     def test_save_load_task_settings(self):
-        milling_settings = MillingSettings(100e-9, 30e3, 400e-6, "Serial", "ion")
+        milling_settings = MillingSettings(100e-9, 30e3, "Serial", "ion")
         trench_pattern = TrenchPatternParameters(10e-6, 3e-6, 100e-9, 2e-6, (0, 0))
         trench_task_settings = MillingTaskSettings(
             milling_settings, [trench_pattern], "Trench", color="#654321")
 
-        milling_settings = MillingSettings(100e-9, 30e3, 400e-6, "Serial", "ion")
+        milling_settings = MillingSettings(100e-9, 30e3, "Serial", "ion")
         microexpansion_pattern = MicroexpansionPatternParameters(1e-6, 10e-6, 100e-9, 10e-6, (0, 0))
         microexpansion_task_settings = MillingTaskSettings(milling_settings, [microexpansion_pattern], "Microexpansion")
 
@@ -147,7 +143,6 @@ class MillingTaskTestCase(unittest.TestCase):
 
         self.assertEqual(loaded_tasks["Trench"].milling.current.value, trench_task_settings.milling.current.value)
         self.assertEqual(loaded_tasks["Trench"].milling.voltage.value, trench_task_settings.milling.voltage.value)
-        self.assertEqual(loaded_tasks["Trench"].milling.field_of_view.value, trench_task_settings.milling.field_of_view.value)
         self.assertEqual(loaded_tasks["Trench"].milling.mode.value, trench_task_settings.milling.mode.value)
         self.assertEqual(loaded_tasks["Trench"].milling.channel.value, trench_task_settings.milling.channel.value)
         self.assertEqual(loaded_tasks["Trench"].color, trench_task_settings.color)
@@ -159,7 +154,6 @@ class MillingTaskTestCase(unittest.TestCase):
 
         self.assertEqual(loaded_tasks["Microexpansion"].milling.current.value, microexpansion_task_settings.milling.current.value)
         self.assertEqual(loaded_tasks["Microexpansion"].milling.voltage.value, microexpansion_task_settings.milling.voltage.value)
-        self.assertEqual(loaded_tasks["Microexpansion"].milling.field_of_view.value, microexpansion_task_settings.milling.field_of_view.value)
         self.assertEqual(loaded_tasks["Microexpansion"].milling.mode.value, microexpansion_task_settings.milling.mode.value)
         self.assertEqual(loaded_tasks["Microexpansion"].milling.channel.value, microexpansion_task_settings.milling.channel.value)
         self.assertEqual(loaded_tasks["Microexpansion"].patterns[0].width.value, microexpansion_task_settings.patterns[0].width.value)
@@ -257,7 +251,6 @@ class MillingTaskTestCase(unittest.TestCase):
 
         self.assertFalse(task.selected)
         self.assertEqual(task.milling.current.value, 60e-9)
-        self.assertEqual(task.milling.field_of_view.value, 960e-6)
         self.assertIsInstance(pattern, CorrelationPatternParameters)
         self.assertEqual((pattern.width.value, pattern.height.value),
                          (900e-6, 700e-6))

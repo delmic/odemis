@@ -4,7 +4,7 @@
 
 @author: Rinze de Laat
 
-Copyright © 2012 Rinze de Laat, Delmic
+Copyright © 2012-2026 Rinze de Laat, Delmic
 
 This file is part of Odemis.
 
@@ -41,6 +41,7 @@ import wx.lib.mixins.listctrl as listmix
 from odemis.util import units
 from odemis.util.units import decompose_si_prefix, si_scale_val
 from odemis.gui.layout import theme
+from odemis.gui.util import dead_object_wrapper
 
 # Locale is needed for correct string sorting
 locale.setlocale(locale.LC_ALL, "")
@@ -964,12 +965,12 @@ class _NumberTextCtrl(wx.TextCtrl):
     def on_focus(self, evt):
         """ Select the number part (minus any unit indication) of the data in the text field """
         number_length = len(self.get_value_str().rstrip(string.ascii_letters + " µ"))
-        wx.CallAfter(self.SetSelection, 0, number_length)
+        wx.CallAfter(dead_object_wrapper(self.SetSelection), 0, number_length)
         evt.Skip()
 
     def on_kill_focus(self, evt):
         """ Display the current number value as a formatted string when the focus is lost """
-        wx.CallAfter(self.SetSelection, 0, 0)
+        wx.CallAfter(dead_object_wrapper(self.SetSelection), 0, 0)
         str_val = wx.TextCtrl.GetValue(self)
         self._set_number_value(str_val)
         self._display_pretty()
@@ -979,7 +980,7 @@ class _NumberTextCtrl(wx.TextCtrl):
         """ Process [enter] key presses """
 
         # almost the same as on_kill_focus, but still display raw
-        wx.CallAfter(self.SetSelection, 0, 0)
+        wx.CallAfter(dead_object_wrapper(self.SetSelection), 0, 0)
         str_val = wx.TextCtrl.GetValue(self)
         logging.debug("New text entered in %s: %s", self.__class__.__name__, str_val)
         self._set_number_value(str_val)
@@ -1020,7 +1021,7 @@ class UnitNumberCtrl(_NumberTextCtrl):
             number_length = len(str_val)
         wx.TextCtrl.ChangeValue(self, str_val)
         # Select the number value
-        wx.CallAfter(self.SetSelection, number_length, number_length)
+        wx.CallAfter(dead_object_wrapper(self.SetSelection), number_length, number_length)
 
 
 #########################################
