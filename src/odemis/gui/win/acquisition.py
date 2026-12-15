@@ -36,6 +36,7 @@ import odemis.gui.cont.views as viewcont
 import odemis.gui.model as guimod
 from odemis import dataio, model
 from odemis.acq import acqmng, path, stitching, stream
+from odemis.acq.move import Posture
 from odemis.acq.stitching import (REGISTER_IDENTITY, WEAVER_MEAN,
                                   FocusingMethod, acquireOverview,
                                   get_tiled_bboxes, get_stream_based_bbox,
@@ -49,9 +50,11 @@ from odemis.gui.comp.overlay.repetition_select import RepetitionSelectOverlay
 from odemis.gui.conf import get_acqui_conf, util
 from odemis.gui.cont.multi_point_correlation import CorrelationPointsController
 from odemis.gui.cont.settings import LocalizationSettingsController, SecomSettingsController
+from odemis.gui.cont.slm_alignment import SLMAlignmentController
 from odemis.gui.cont.stream_bar import StreamBarController
 from odemis.gui.layout.components.dialog_correlation_tdct import TDCorrelationDialogBase
 from odemis.gui.layout.components.dialog_overview_acq import OverviewAcqDialogBase
+from odemis.gui.layout.components.dialog_slm_alignment import DialogSlmAlignment
 from odemis.gui.layout.components.dialog_secom_acq import SecomAcqDialogBase
 from odemis.gui.model import TOOL_NONE, AcquisitionWindowData, StreamView, TOOL_ACT_ZOOM_FIT
 from odemis.gui.preset import (apply_preset, get_global_settings_entries,
@@ -819,9 +822,19 @@ class OverviewAcquisitionDialog(OverviewAcqDialogBase):
                 self.focus_points_dist_ctrl.Hide()
                 self.focus_points_dist_lbl.Hide()
             else:
-                self.focuser = self._main_data_model.focus
-                self.detector = self._main_data_model.ccd
                 imaging_range = model.MD_POS_ACTIVE_RANGE
+                if self._main_data_model.posture_manager.get_current_posture() == Posture.SLM_IMAGING:
+                    # In SLM posture, the focusing is done with the sample stage (as for the streams' focuser)
+                    self.focuser = self._main_data_model.get_posture_focuser()
+                    self.detector = self._main_data_model.ccd_coincident
+                    # No autofocus in SLM posture, as it would move the sample stage
+                    self.autofocus_chkbox.Hide()
+                    self.autofocus_roi_ckbox.value = False
+                    self.focus_points_dist_ctrl.Hide()
+                    self.focus_points_dist_lbl.Hide()
+                else:
+                    self.focuser = self._main_data_model.focus
+                    self.detector = self._main_data_model.ccd
 
             # Use the stage range, which can be overridden by the MD_POS_ACTIVE_RANGE.
             # Note: this last one might be temporary, until we have a RoA tool provided in the GUI.
@@ -1432,7 +1445,88 @@ class TDCorrelationDialog(TDCorrelationDialogBase):
         super().Destroy()
 
 
-def ShowAcquisitionFileDialog(parent, filename):
+class SLMAlignmentDialog(DialogSlmAlignment):
+    """Dialog class for SLM alignment, with lifecycle methods owned here."""
+
+    def __init__(self, parent: wx.Window, orig_tab_data: guimod.MicroscopyGUIData) -> None:
+        """Initialize dialog and delegate runtime behavior to its controller."""
+        DialogSlmAlignment.__init__(self, parent)
+        self._main_data = orig_tab_data.main
+        self.tab_data = guimod.CryoFIBSEMGUIData(self._main_data)
+
+        self.streambar_controller = StreamBarController(
+            self.tab_data,
+            self.pnl_slm_alignment_streams,
+            static=False,
+            ignore_view=True,
+        )
+
+        # Dialog logic controller
+        self._slm_alignment_controller = SLMAlignmentController(self)
+
+        # If sizing is controlled from overview_stream_acq.py, keep no size logic here.
+        self.Bind(wx.EVT_CLOSE, self.on_close)
+        self.slm_alignment_controller.initialize()
+
+
+    @property
+    def slm_alignment_controller(self) -> SLMAlignmentController:
+        """Return the SLM alignment dialog controller."""
+        return self._slm_alignment_controller
+
+    def _create_views(self, viewports: List[wx.Window]) -> collections.OrderedDict:
+        """Create the two SLM alignment views for FIB and FM streams."""
+        return collections.OrderedDict([
+            (viewports[0],
+             {
+                "name": "FM Live",
+                "cls": guimod.MicroscopeView,
+                "stage": self._main_data.align_coincident,
+                "stream_classes": stream.FluoStream,
+            }),
+            (viewports[1],
+             {
+                "name": "FIB Live",
+                "cls": guimod.MicroscopeView,
+                "stage": self._main_data.stage,
+                "stream_classes": stream.FIBStream,
+            }),
+        ])
+
+    def remove_all_streams(self) -> None:
+        """
+        Remove the streams we added to the view on creation
+        Must be called in the main GUI thread
+        """
+        # Ensure we don't update the view after the window is destroyed
+        self.streambar_controller.clear()
+        gc.collect()  # To help reclaiming some memory
+
+    def terminate_listeners(self) -> None:
+        """Disconnect transient listeners before closing."""
+        self._view.stream_tree.flat.unsubscribe(self.on_streams_changed)
+        self.remove_all_streams()
+        self.streambar_controller = None
+
+    def on_close(self, evt: wx.Event) -> None:
+        """Close handler for the SLM alignment dialog."""
+        logging.info("Close button clicked, exiting SLM alignment window")
+        while self.slm_alignment_controller.is_processing:
+            time.sleep(0.1)
+            continue
+        self.slm_alignment_controller.stop()
+        self.remove_all_streams()
+        assert self.slm_alignment_controller.is_processing is False
+        self.EndModal(wx.ID_CANCEL)
+
+    def Destroy(self) -> None:
+        """Ensure listeners are terminated before widget destruction."""
+        if self._slm_alignment_controller:
+            self._slm_alignment_controller.stop()
+        super().Destroy()
+
+
+def ShowAcquisitionFileDialog(parent, filename) -> Optional[str]:
     """
     parent (wxFrame): parent window
     filename (string): full filename to propose by default
