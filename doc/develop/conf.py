@@ -208,7 +208,13 @@ latex_elements = {
 #'pointsize': '10pt',
 
 # Additional stuff for the LaTeX preamble.
-#'preamble': '',
+# Sphinx inserts the logo at its "natural" size, which depends on the DPI of
+# the image => force a fixed width on the title page.
+'preamble': r'''
+\AtBeginDocument{%
+  \renewcommand{\sphinxlogo}{\sphinxincludegraphics[width=5cm]{icon_gui_full.png}\par}%
+}
+''',
 }
 
 # Grouping the document tree into LaTeX files. List of tuples
