@@ -677,9 +677,11 @@ class MeteorPostureManager(MicroscopePostureManager):
             rx = self.calculate_stage_tilt(posture=Posture.FIB_VIEW_FM)
             return {"rx": rx, "rz": md["rz"]}
         elif posture == Posture.TRENCHING:
-            md = stage_md[model.MD_FAV_FM_POS_ACTIVE]
+            # Trenching is done with the stage rotated by 180° compared to milling
+            md = stage_md[model.MD_FAV_MILL_POS_ACTIVE]
             rx = self.calculate_stage_tilt(posture=Posture.TRENCHING)
-            return {"rx": rx, "rz": md["rz"]}
+            rz = (md["rz"] + math.pi) % (2 * math.pi)
+            return {"rx": rx, "rz": rz}
         else:
             raise ValueError(f"posture {posture} not supported for orientation retrieval")
 
