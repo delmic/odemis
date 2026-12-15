@@ -29,6 +29,7 @@ of microscope images.
 import logging
 import math
 import os
+import threading
 from builtins import str
 from concurrent import futures
 from concurrent.futures._base import CancelledError
@@ -145,7 +146,11 @@ class CryoAcquiController(object):
 
         # common VA's
         self._tab_data.filename.subscribe(self._on_filename, init=True)
+        # Checked state of streams temporarily hidden from the list (posture change)
+        self._hidden_checked: Dict[Stream, bool] = {}
         self._tab_data.streams.subscribe(self._on_streams_change, init=True)
+        # The streams listed depend on the posture (FM or SLM optics)
+        self._tab_data.main.posture_manager.current_posture.subscribe(self._on_posture_change)
         # TODO link .acquiStreams with a callback that is called
         # to check/uncheck items (?)
         self._tab_data.main.is_acquiring.subscribe(self._on_acquisition, init=True)
@@ -269,7 +274,7 @@ class CryoAcquiController(object):
         if self.acqui_mode is guimod.AcquiMode.FLM:
             self._panel.btn_acquire_features.Enable(not is_acquiring)
             self._panel.z_stack_chkbox.Enable(not is_acquiring)
-            self._panel.chk_use_autofocus_acquire_features.Enable(not is_acquiring)
+            self._update_autofocus_chkbox()
             self._panel.param_Zmin.Enable(not is_acquiring and self._zStackActive.value)
             self._panel.param_Zmax.Enable(not is_acquiring and self._zStackActive.value)
             self._panel.param_Zstep.Enable(not is_acquiring and self._zStackActive.value)
@@ -293,7 +298,8 @@ class CryoAcquiController(object):
         displayed in the currently focused view.
         :returns: the streams to acquire
         """
-        acq_streams = list(self._acquiStreams.value)
+        # Ignore the streams of the other posture (eg, FM streams while in SLM posture)
+        acq_streams = [s for s in self._acquiStreams.value if self._is_stream_for_posture(s)]
         if only_in_focused_view:
             view = self._tab_data.focussedView.value
             acq_streams = [s for s in acq_streams if view.is_compatible(s.__class__)]
@@ -310,7 +316,7 @@ class CryoAcquiController(object):
             self._tab.tab_data_model.select_current_position_feature()
 
         # store the focuser position
-        self._good_focus_pos = self._tab_data.main.focus.position.value["z"]
+        self._store_focus_positions()
 
         # NOTE: acquisition manager expects all streams to be paused before starting.
         # this cannot be done in the is_acquiring callback as it can be delayed
@@ -347,6 +353,63 @@ class CryoAcquiController(object):
         self._acq_future.add_done_callback(self._on_acquisition_done)
         self._panel.Layout()
 
+    def _store_focus_positions(self) -> None:
+        """
+        Remember the position of the focus component moved by the acquisition, to restore it afterwards.
+        In FM imaging and FIB-view FM postures, it is the optical focus. In SLM posture, it is the
+        SLM focus, which only moves during a z-stack (the sample z is not restored).
+        """
+        main = self._tab_data.main
+        posture = main.posture_manager.get_current_posture()
+        focusers = []
+        if posture in (Posture.FM_IMAGING, Posture.FIB_VIEW_FM):
+            focusers = [main.focus]
+        elif posture == Posture.SLM_IMAGING and self._zStackActive.value and main.focus_coincident:
+            focusers = [main.focus_coincident]
+        self._good_focus_pos = [(f, f.position.value["z"]) for f in focusers]
+
+    def _restore_focus_positions(self) -> None:
+        """
+        Move the optical focus components back to the position stored before the acquisition.
+        The acquisition controls stay locked (is_acquiring True) until all the moves are finished,
+        whether they succeed or fail.
+        """
+        pending = []
+        for f, z in self._good_focus_pos:
+            try:
+                pending.append(f.moveAbs({"z": z}))
+            except Exception:
+                logging.exception("Failed to start restoring the focus position")
+
+        if not pending:
+            self._tab_data.main.is_acquiring.value = False
+            return
+
+        remaining = len(pending)
+        lock = threading.Lock()
+
+        def on_move_done(move_future) -> None:
+            nonlocal remaining
+            try:
+                move_future.result()
+            except Exception:
+                logging.exception("Failed to restore the focus position")
+            with lock:
+                remaining -= 1
+                last = remaining == 0
+            if last:
+                self._release_acquisition_controls()
+
+        for move_future in pending:
+            move_future.add_done_callback(on_move_done)
+
+    @call_in_wx_main
+    def _release_acquisition_controls(self) -> None:
+        """
+        Unlock the acquisition controls.
+        """
+        self._tab_data.main.is_acquiring.value = False
+
     @call_in_wx_main
     def _on_acquisition_done(self, future):
         """
@@ -355,8 +418,7 @@ class CryoAcquiController(object):
         """
         self._acq_future = None
         self._gauge_future_conn = None
-        self._tab_data.main.is_acquiring.value = False
-        self._tab_data.main.focus.moveAbs({"z": self._good_focus_pos})
+        self._restore_focus_positions()
 
         # try to get the acquisition data
         try:
@@ -387,7 +449,7 @@ class CryoAcquiController(object):
     def _acquire_at_features(self, _: wx.Event):
         """Acquire at the features using the current imaging settings."""
         # store the focuser position
-        self._good_focus_pos = self._tab_data.main.focus.position.value["z"]
+        self._store_focus_positions()
 
         # NOTE: acquisition manager expects all streams to be paused before starting.
         # this cannot be done in the is_acquiring callback as it can be delayed
@@ -405,8 +467,8 @@ class CryoAcquiController(object):
 
         filename = self._filename.value
         stage = self._tab_data.main.stage_bare
-        focus = self._tab_data.main.focus
-        acq_streams = self._acquiStreams.value
+        focus = self._tab_data.main.get_posture_focuser()
+        acq_streams = self._get_acqui_streams()
         features = self._get_selected_features()
         acq_time = self._get_acq_time()
 
@@ -472,8 +534,7 @@ class CryoAcquiController(object):
     def _on_feature_acquisition_done(self, future):
         self._acq_future = None
         self._gauge_future_conn = None
-        self._tab_data.main.is_acquiring.value = False
-        self._tab_data.main.focus.moveAbs({"z": self._good_focus_pos})
+        self._restore_focus_positions()
 
         try:
             self._reset_acquisition_gui(state=ST_FINISHED)
@@ -622,6 +683,57 @@ class CryoAcquiController(object):
 
         return data
 
+    def _is_stream_for_posture(self, s: Stream) -> bool:
+        """
+        Check whether a live stream matches the current posture: in SLM posture, only the SLM
+        fluorescence streams (z-stack focuser is the SLM focus) are relevant, otherwise only the FM ones.
+        :param s: the stream
+        :returns: True if the stream should be listed for acquisition
+        """
+        if not isinstance(s, FluoStream):
+            return True
+        main = self._tab_data.main
+        slm_focus = main.focus_coincident
+        is_slm_stream = slm_focus is not None and getattr(s, "zstack_focuser", None) is slm_focus
+        is_slm_posture = main.posture_manager.get_current_posture() == Posture.SLM_IMAGING
+        return is_slm_stream == is_slm_posture
+
+    def _on_posture_change(self, _posture: Posture) -> None:
+        """
+        Refresh the list of streams to acquire when the posture changes.
+        """
+        self._on_streams_change(self._tab_data.streams.value)
+        self._update_autofocus_chkbox()
+        # The z-levels depend on the z-stack focuser of the streams (different in SLM posture)
+        self._on_zstack()
+        self._update_acquisition_time()
+
+    @call_in_wx_main
+    def _update_autofocus_chkbox(self) -> None:
+        """
+        Enable or disable the autofocus checkbox of the acquire features, depending on the
+        features, the acquisition state and the posture. It is hidden in SLM posture, and otherwise
+        only shown in advanced mode.
+        """
+        if self.acqui_mode is not guimod.AcquiMode.FLM:
+            return
+
+        chk = self._panel.chk_use_autofocus_acquire_features
+        if self._tab_data.main.posture_manager.get_current_posture() == Posture.SLM_IMAGING:
+            chk.SetValue(False)
+            chk.Disable()
+            chk.Hide()
+        elif not self._tab_data.main.features.value:
+            chk.Disable()
+            chk.SetToolTip("Acquire features is disabled because no features are selected.")
+        else:
+            chk.Enable(not self._tab_data.main.is_acquiring.value)
+            chk.SetToolTip("Automatically focus at each feature before acquiring.")
+
+        if self._tab_data.main.posture_manager.get_current_posture() != Posture.SLM_IMAGING:
+            chk.Show(ODEMIS_ADVANCED_FLAG)
+        chk.GetParent().Layout()
+
     @call_in_wx_main
     def _on_streams_change(self, streams):
         """
@@ -637,8 +749,12 @@ class CryoAcquiController(object):
         # iterating from right to left is chosen.
         for i in range(self._panel.streams_chk_list.GetCount() - 1, -1, -1):
             item_stream = self._panel.streams_chk_list.GetClientData(i)
-            if item_stream not in streams:
+            if item_stream not in streams or not self._is_stream_for_posture(item_stream):
                 self._panel.streams_chk_list.Delete(i)
+                if item_stream in streams:
+                    self._hidden_checked[item_stream] = item_stream in self._acquiStreams.value
+                else:
+                    self._hidden_checked.pop(item_stream, None)
                 if item_stream in self._acquiStreams.value:
                     self._acquiStreams.value.remove(item_stream)
                 # unsubscribe the settings VA's of this removed stream
@@ -657,10 +773,14 @@ class CryoAcquiController(object):
             for i in range(self._panel.streams_chk_list.GetCount())
         ]
         for i, s in enumerate(streams):
-            if s not in item_streams and not isinstance(s, StaticStream):
-                self._panel.streams_chk_list.Insert(s.name.value, i, s)
-                self._panel.streams_chk_list.Check(i)
-                self._acquiStreams.value.append(s)
+            if (s not in item_streams and not isinstance(s, StaticStream)
+                    and self._is_stream_for_posture(s)):
+                # The list may hold fewer items than .streams (streams of the other posture are hidden)
+                pos = min(i, self._panel.streams_chk_list.GetCount())
+                self._panel.streams_chk_list.Insert(s.name.value, pos, s)
+                if self._hidden_checked.pop(s, True):
+                    self._panel.streams_chk_list.Check(pos)
+                    self._acquiStreams.value.append(s)
                 # subscribe the name and wavelength VA's of this added stream
                 for va in self._get_wavelength_vas(s):
                     va.subscribe(self._on_stream_wavelength, init=False)
@@ -785,16 +905,17 @@ class CryoAcquiController(object):
     def _update_overview_acquisition_button(self) -> None:
         """
         Update the overview acquisition button enabled state to reflect the current UI state, based on if an acquisition
-        is already taking place or based on if the current stage posture fm imaging (enabled) or fib-view fm (disabled).
+        is already taking place or based on if the current stage posture is fm imaging or SLM imaging (enabled) or fib-view fm (disabled).
         """
         pm = self._tab_data.main.posture_manager
-        at_fib_view_fm = pm.get_current_posture() == Posture.FIB_VIEW_FM
-        enabled = not self._tab_data.main.is_acquiring.value and not at_fib_view_fm
+        posture = pm.get_current_posture()
+        unavailable = posture == Posture.FIB_VIEW_FM
+        enabled = not self._tab_data.main.is_acquiring.value and not unavailable
         self._panel.btn_acquire_overview.Enable(enabled)
-        # Only show a tooltip when at FIB-view FM. The other option, while acquiring, is quite obvious.
-        if at_fib_view_fm:
+        # Only show a tooltip when in an unavailable posture. The other option, while acquiring, is quite obvious.
+        if unavailable:
             self._panel.btn_acquire_overview.SetToolTip(
-                f"Overview acquisition is not available when at {Posture.FIB_VIEW_FM} posture"
+                f"Overview acquisition is not available when at {posture} posture"
             )
         else:
             self._panel.btn_acquire_overview.SetToolTip("")
@@ -808,9 +929,12 @@ class CryoAcquiController(object):
             return
 
         try:
-            levels = generate_zlevels(self._tab_data.main.focus,
-                                      (self._tab_data.zMin.value, self._tab_data.zMax.value),
-                                      self._tab_data.zStep.value)
+            # Each stream moves along its own z-stack focuser (eg, the SLM focus in SLM posture)
+            streams = [s for s in self._get_acqui_streams()
+                       if isinstance(s, (FluoStream, BrightfieldStream))]
+            zrange = (self._tab_data.zMin.value, self._tab_data.zMax.value)
+            levels = {s: generate_zlevels(s.zstack_focuser, zrange, self._tab_data.zStep.value)
+                      for s in streams}
         except (ValueError, IndexError, ZeroDivisionError, KeyError) as ex:
             # This is usually due to invalid z-stack parameters => forbid acquiring
             logging.warning("Could not generate z-levels for z-stack: %s", ex)
@@ -820,8 +944,7 @@ class CryoAcquiController(object):
             self._zstack_error = None
             # Only use zstack for the optical streams (not SEM), as that's the ones
             # the user is interested in on the METEOR.
-            self._zlevels = {s: levels for s in self._acquiStreams.value
-                             if isinstance(s, (FluoStream, BrightfieldStream))}
+            self._zlevels = levels
 
         # update the time, taking the zstack into account
         self._update_acquisition_time()
@@ -989,7 +1112,6 @@ class CryoAcquiController(object):
         To enable/disable the acquire features button.
         """
         ENABLED_TOOLTIP = "Acquire at each feature using the current imaging settings."
-        ENABLED_AUTOFOCUS_TOOLTIP = "Automatically focus at each feature before acquiring."
         DISABLED_TOOLTIP = "Acquire features is disabled because no features are selected."
 
         if self.acqui_mode is guimod.AcquiMode.FIBSEM:
@@ -998,13 +1120,10 @@ class CryoAcquiController(object):
         if features:
             self._panel.btn_acquire_features.Enable()
             self._panel.btn_acquire_features.SetToolTip(ENABLED_TOOLTIP)
-            self._panel.chk_use_autofocus_acquire_features.Enable()
-            self._panel.chk_use_autofocus_acquire_features.SetToolTip(ENABLED_AUTOFOCUS_TOOLTIP)
         else:
             self._panel.btn_acquire_features.Disable()
             self._panel.btn_acquire_features.SetToolTip(DISABLED_TOOLTIP)
-            self._panel.chk_use_autofocus_acquire_features.Disable()
-            self._panel.chk_use_autofocus_acquire_features.SetToolTip(DISABLED_TOOLTIP)
+        self._update_autofocus_chkbox()
 
         self._update_features_checklist(features)
         self._update_acquisition_time()

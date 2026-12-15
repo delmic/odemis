@@ -55,7 +55,7 @@ from odemis.util.dataio import data_to_static_streams
 from odemis.util.licences import LICENCE_FIBSEM_ENABLED
 
 
-FIBSEM_POSTURES = [Posture.SEM_IMAGING, Posture.MILLING, Posture.FIB_IMAGING, Posture.TRENCHING]
+FIBSEM_POSTURES = [Posture.SEM_IMAGING, Posture.MILLING, Posture.FIB_IMAGING, Posture.TRENCHING, Posture.SLM_IMAGING]
 
 class FibsemTab(Tab):
 
@@ -487,7 +487,13 @@ class FibsemTab(Tab):
         """Update the visibility of the milling and trenching angle controls"""
         current_posture = self.pm.get_current_posture()
         angle = self.pm.milling_angle.value
-        if current_posture in [Posture.MILLING, Posture.SEM_IMAGING]:
+        # Changing the milling angle would move the stage, which is not allowed in SLM posture
+        in_slm = current_posture == Posture.SLM_IMAGING
+        self.panel.ctrl_milling_angle.Enable(not in_slm)
+        self.panel.ctrl_milling_angle.SetToolTip("")
+        if in_slm:
+            self.panel.ctrl_milling_angle.SetToolTip("Changing the milling angle is not allowed in the SLM posture")
+        elif current_posture in [Posture.MILLING, Posture.SEM_IMAGING]:
             rx = self.pm.calculate_stage_tilt(angle, Posture.MILLING)
             self.panel.ctrl_milling_angle.SetToolTip(f"A milling angle of {math.degrees(angle):.2f}° "
                                                      f"corresponds to a stage tilt of {math.degrees(rx):.2f}°")
