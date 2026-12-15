@@ -151,7 +151,7 @@ def format_bgra_to_rgb(im_darray, keepalpha=True, inplace=False):
         rgba = im_darray
         rgba[:,:, [2, 0]] = rgba[:,:, [0, 2]]  # Just switch R <> B
     else:
-        rgba = numpy.empty(im_darray.shape, dtype=numpy.uint8)
+        rgba = numpy.empty(shape, dtype=numpy.uint8)
         # Copy the data over with bytes 0 and 2 being swapped (RGB becomes BGR through the -1)
         rgba[:,:, 0] = im_darray[:,:, 2]
         rgba[:,:, 1] = im_darray[:,:, 1]

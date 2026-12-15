@@ -44,7 +44,7 @@ from odemis.dataio import tiff
 from odemis.gui.comp.overlay.gadget import RulerGadget, LabelGadget
 from odemis.gui.model import TOOL_LABEL, TOOL_RULER
 from odemis.gui.util import img
-from odemis.gui.util.img import (calculate_ticks, draw_image, format_rgba_darray,
+from odemis.gui.util.img import (calculate_ticks, draw_image, format_bgra_to_rgb, format_rgba_darray,
                                  insert_tile_to_image, merge_screen,
                                  wxImage2NDImage)
 
@@ -118,6 +118,45 @@ class TestRGBA(unittest.TestCase):
         # Check the channels were swapped to BGR
         self.assertTrue((bgraim[1, 1] == [200, 100, 1, 255]).all())
         self.assertTrue((bgraim[2, 2] == [200, 100, 1, 0]).all())
+
+    def _create_bgra(self) -> numpy.ndarray:
+        """
+        :returns: a BGRA image of shape 32x64x4, with B=1, G=100, R=200, A=255
+        """
+        bgra = numpy.empty((32, 64, 4), dtype=numpy.uint8)
+        bgra[:, :] = [1, 100, 200, 255]
+        return bgra
+
+    def test_bgra_to_rgba(self):
+        bgra = self._create_bgra()
+        rgba = format_bgra_to_rgb(bgra)
+
+        self.assertEqual(rgba.shape, (32, 64, 4))
+        self.assertTrue((rgba == [200, 100, 1, 255]).all())
+        self.assertFalse(rgba.metadata["byteswapped"])
+        # Input is untouched
+        self.assertTrue((bgra == [1, 100, 200, 255]).all())
+
+    def test_bgra_to_rgb_drop_alpha(self):
+        rgb = format_bgra_to_rgb(self._create_bgra(), keepalpha=False)
+
+        self.assertEqual(rgb.shape, (32, 64, 3))
+        self.assertTrue((rgb == [200, 100, 1]).all())
+
+    def test_bgra_to_rgba_inplace(self):
+        bgra = model.DataArray(self._create_bgra())
+        rgba = format_bgra_to_rgb(bgra, inplace=True)
+
+        self.assertIs(rgba, bgra)
+        self.assertTrue((rgba == [200, 100, 1, 255]).all())
+
+        # Calling it a second time should not swap back the channels
+        rgba2 = format_bgra_to_rgb(rgba, inplace=True)
+        self.assertTrue((rgba2 == [200, 100, 1, 255]).all())
+
+        # Cannot drop the alpha channel in-place
+        with self.assertRaises(ValueError):
+            format_bgra_to_rgb(self._create_bgra(), keepalpha=False, inplace=True)
 
 
 class TestCalculateTicks(unittest.TestCase):
