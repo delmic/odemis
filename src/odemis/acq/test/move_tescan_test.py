@@ -184,6 +184,9 @@ class TestMeteorTescan1FibsemMove(move_tfs3_test.TestMeteorTFS3Move):
         # Enable Odemis Advanced, to have access to the milling postures
         cls.odemis_advanced_patcher = mock.patch("odemis.acq.move.ODEMIS_ADVANCED_FLAG", True)
         cls.odemis_advanced_patcher.start()
+        # Enable the automated waffle workflow, to have access to the TRENCHING posture
+        cls.waffle_patcher = mock.patch("odemis.acq.move.LICENCE_WAFFLE_ENABLED", True)
+        cls.waffle_patcher.start()
 
         testing.start_backend(cls.MIC_CONFIG)
         cls.microscope = model.getMicroscope()
@@ -206,6 +209,11 @@ class TestMeteorTescan1FibsemMove(move_tfs3_test.TestMeteorTFS3Move):
         # Reset to loading position (in case the backend was already running and in a different posture)
         f = cls.pm.switch_posture(Posture.LOADING)
         f.result()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.waffle_patcher.stop()
+        super().tearDownClass()
 
     def _assert_scanner_rotation(self, scanner, expected: float):
         """Check that the scanner rotation, and its MD_ROTATION_COR, both match the expected value."""

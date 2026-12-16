@@ -39,6 +39,7 @@ def get_license_enabled() -> dict:
     fibsem_enabled = False
     milling_enabled = False
     correlation_enabled = False
+    waffle_enabled = False
     expires_at = datetime(1970, 1, 1)  # default to 1970-01-01
 
     odemis_advanced_config = os.path.abspath(os.path.join(CONF_PATH, "odemis_advanced.config"))
@@ -53,6 +54,8 @@ def get_license_enabled() -> dict:
         fibsem_enabled = enabled and config.getboolean("licence", "fibsem", fallback=True)
         milling_enabled = enabled and config.getboolean("licence", "milling", fallback=True)
         correlation_enabled = enabled and config.getboolean("licence", "correlation", fallback=True)
+        # Opt-in feature flag for the automated waffle workflow (eg, trench milling), only needed on some systems
+        waffle_enabled = enabled and config.getboolean("licence", "waffle", fallback=False)
 
         # Decode expiry date as YYYY-MM-DD
         if "expires_at" in config["licence"]:
@@ -66,6 +69,7 @@ def get_license_enabled() -> dict:
             fibsem_enabled = False
             milling_enabled = False
             correlation_enabled = False
+            waffle_enabled = False
             logging.warning("odemis-advanced licence has expired on %s", expires_at.strftime("%Y-%m-%d"))
 
     logging.debug(f"odemis-advanced mode is {'enabled' if enabled else 'disabled'}")
@@ -73,6 +77,7 @@ def get_license_enabled() -> dict:
             "fibsem": fibsem_enabled,
             "milling": milling_enabled,
             "correlation": correlation_enabled,
+            "waffle": waffle_enabled,
             "expires_at": expires_at.strftime("%Y-%m-%d")}
 
 licences_enabled = get_license_enabled()
@@ -80,3 +85,4 @@ ODEMIS_ADVANCED_FLAG = licences_enabled["enabled"]
 LICENCE_FIBSEM_ENABLED = licences_enabled["fibsem"]
 LICENCE_MILLING_ENABLED = licences_enabled["milling"]
 LICENCE_CORRELATION_ENABLED = licences_enabled["correlation"]
+LICENCE_WAFFLE_ENABLED = licences_enabled["waffle"]

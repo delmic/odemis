@@ -35,7 +35,7 @@ import numpy
 import scipy
 
 from odemis import model, util
-from odemis.util.licences import ODEMIS_ADVANCED_FLAG
+from odemis.util.licences import ODEMIS_ADVANCED_FLAG, LICENCE_WAFFLE_ENABLED
 from odemis.util import executeAsyncTask
 from odemis.util.driver import isInRange, isNearPosition
 from odemis.util.transform import get_rotation_transforms
@@ -2214,7 +2214,9 @@ class MeteorTescan1PostureManager(MeteorPostureManager):
         if ODEMIS_ADVANCED_FLAG:
             if model.MD_FAV_MILL_POS_ACTIVE in stage_md:
                 self.postures.append(Posture.MILLING)
-                self.postures.append(Posture.TRENCHING)
+                # Trench milling is part of the automated waffle workflow
+                if LICENCE_WAFFLE_ENABLED:
+                    self.postures.append(Posture.TRENCHING)
             if model.MD_FAV_MILL_POS_ACTIVE in stage_md and self.has_fib_view_fm_objective:
                 self.postures.append(Posture.FIB_VIEW_FM)
 

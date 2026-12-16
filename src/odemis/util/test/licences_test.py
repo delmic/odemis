@@ -45,6 +45,14 @@ class LicenceTest(unittest.TestCase):
         self.assertTrue(lic["fibsem"])
         self.assertTrue(lic["correlation"])
         self.assertFalse(lic["milling"])
+        self.assertFalse(lic["waffle"])  # opt-in: disabled by default
+
+    def test_waffle_enabled(self):
+        """The waffle feature is enabled only when explicitly requested"""
+        self.conf.write_text("[licence]\nenabled = True\nwaffle = True\nexpires_at = 2999-01-01\n")
+        with patch.object(licences, "CONF_PATH", self.tmpdir.name):
+            lic = licences.get_license_enabled()
+        self.assertTrue(lic["waffle"])
 
     def test_expired(self):
         """An expired licence disables everything"""
@@ -52,7 +60,7 @@ class LicenceTest(unittest.TestCase):
         with patch.object(licences, "CONF_PATH", self.tmpdir.name), \
              self.assertLogs(level=logging.WARNING):
             lic = licences.get_license_enabled()
-        self.assertFalse(any(lic[k] for k in ("enabled", "fibsem", "milling", "correlation")))
+        self.assertFalse(any(lic[k] for k in ("enabled", "fibsem", "milling", "correlation", "waffle")))
 
 
 if __name__ == "__main__":
