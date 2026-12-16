@@ -1192,7 +1192,6 @@ class TestFastEMAcquisitionTask(unittest.TestCase):
         # Set back original metadata on the mppc
         self.mppc.updateMetadata({model.MD_EXTRA_SETTINGS: original_md})
 
-    @unittest.skipIf(TEST_NOHW, "Setting dataContent to full does not work in simulator")
     def test_save_full_cells(self):
         """Test saving fields with cell images of 900x900 px instead of 800x800 px"""
         data_content = self.mppc.dataContent.value
@@ -1204,7 +1203,7 @@ class TestFastEMAcquisitionTask(unittest.TestCase):
         coordinates = (0, 0, 1e-8, 1e-8)  # in m
         roc_2 = fastem.FastEMROC("roc_2", 0, coordinates)
         roc_3 = fastem.FastEMROC("roc_3", 0, coordinates)
-        points = [(0, 0), (0, 0), (0, 0), (0, 0)]
+        points = [(0, 0), (0.000001, 0), (0.000001, 0.000001), (0, 0.000001)]
 
         roa = FastEMROA(shape=MockEditableShape(),
                         main_data=self.main_data,
@@ -1225,6 +1224,8 @@ class TestFastEMAcquisitionTask(unittest.TestCase):
                                       self.ebeam_focus, roa, path="test-path", username="default",
                                       pre_calibrations=None, save_full_cells=False, settings_obs=settings_obs,
                                       spot_grid_thresh=0.5, blank_beam=True, stop_acq_on_failure=True, future=Mock())
+        # The AcquisitionTask will set the dataContent to "empty", so we set it back to "full" here.
+        self.mppc.dataContent.value = "full"
         data, err = task.run()
         self.assertEqual(data[(0, 0)].shape, (6400, 6400))
 
@@ -1234,6 +1235,8 @@ class TestFastEMAcquisitionTask(unittest.TestCase):
                                       self.ebeam_focus, roa, path="test-path", username="default",
                                       pre_calibrations=None, save_full_cells=True, settings_obs=settings_obs,
                                       spot_grid_thresh=0.5, blank_beam=True, stop_acq_on_failure=True, future=Mock())
+        # The AcquisitionTask will set the dataContent to "empty", so we set it back to "full" here.
+        self.mppc.dataContent.value = "full"
         data, err = task.run()
         self.assertEqual(data[(0, 0)].shape, (7200, 7200))
 
