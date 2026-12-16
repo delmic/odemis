@@ -26,6 +26,7 @@ Odemis. If not, see http://www.gnu.org/licenses/.
 
 import Pyro4
 import logging
+import math
 import numpy
 from odemis.model import _metadata, _vattributes
 from odemis.util import inspect_getmembers
@@ -352,17 +353,21 @@ class DataFlow(DataFlowBase):
             min_time = time.time()
 
         is_received = threading.Event()
-        data_shared = [None] # in python2 we need to create a new container object
+        received_data = None
 
-        def receive_one_image(df, data, min_time=min_time):
-            if data.metadata.get(_metadata.MD_ACQ_DATE, float("inf")) >= min_time:
+        def receive_one_image(df, data):
+            nonlocal received_data
+            if data.metadata.get(_metadata.MD_ACQ_DATE, math.inf) >= min_time:
                 df.unsubscribe(receive_one_image)
-                data_shared[0] = data
+                received_data = data
                 is_received.set()
 
         self.subscribe(receive_one_image)
         is_received.wait()
-        return data_shared[0]
+        # receive_one_image() refers to itself (via its closure), which creates a reference cycle, also
+        # holding received_data. Break it, so that the data is freed immediately after it's not needed.
+        del receive_one_image
+        return received_data
 
     # subscribe and unsubscribe look like they could use @oneway (which would
     # speed up a bit calls to them), but as Pyro doesn't ensure the order, it's
