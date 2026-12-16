@@ -35,7 +35,7 @@ import notify2
 
 import odemis
 from odemis.odemisd import start
-from odemis.odemisd.start import find_window, run_model_options
+from odemis.odemisd.start import find_gui_process, is_gui_running, run_model_options
 from odemis.util import testing
 
 CONFIG_PATH = os.path.dirname(odemis.__file__) + "/../../install/linux/usr/share/odemis/"
@@ -164,17 +164,24 @@ class StartTestCase(unittest.TestCase):
         # The back-end is stopped, so main() will start it, and then the GUI
         self._start_main([" ", SECOM_CONFIG])
 
-        # Poll for the window to appear, rather than using a fixed sleep
+        # Poll for the GUI process to appear, rather than using a fixed sleep
         timeout = 60  # s
         end_time = time.monotonic() + timeout
         while time.monotonic() < end_time:
-            if find_window("Odemis"):
+            if is_gui_running():
                 break
             if not self._start_proc.is_alive():
                 self.fail("odemis-start ended early with exit code %s" % (self._start_proc.exitcode,))
             time.sleep(1)
 
-        self.assertTrue(find_window("Odemis"))
+        self.assertTrue(is_gui_running())
+
+        # A GUI which crashes while starting (eg, on an import error) can still be
+        # briefly detected, as only its process is looked up.
+        # So check it's still running a little later. Same as odemis-start, which
+        # considers that a GUI closing within 10 s has failed.
+        time.sleep(10)
+        self.assertTrue(is_gui_running(), "GUI stopped within 10 s after starting")
 
         calls = self._get_calls()
         # start.get_notify_object()
@@ -191,17 +198,50 @@ class StartTestCase(unittest.TestCase):
     def test_odemis_start_with_an_error(self):
         """
         To run this test an error needs to be raised when starting the GUI.
-        This error can add manually by adding for example "raise ValueError" to a tab which is used by SECOM. The user
-        should also close the pop-up windows which show the logs so that the process 'main(["", SECOM_CONFIG])' finishes.
+        This error can be added manually by adding for example "raise ValueError" to a tab which is used by SECOM. The
+        user should also close the pop-up windows which show the logs so that the process 'main(["", SECOM_CONFIG])'
+        finishes.
         """
         self._start_main(["", SECOM_CONFIG], mock_dialogs=False)
         time.sleep(30)  # Give the back-end & GUI time to properly start
         # Give the test-user time to close the pop-up dialogs for "main" in the process to finish
         self._start_proc.join(10)
 
-        self.assertFalse(find_window("Odemis"))
+        self.assertFalse(is_gui_running())
         self.assertFalse(self._start_proc.is_alive())
         self.assertGreater(self._start_proc.exitcode, 0)
+
+
+class GuiDetectionTestCase(unittest.TestCase):
+    """Tests for the function used to detect the GUI process."""
+
+    def _start_fake_gui(self, *args: str) -> subprocess.Popen:
+        """
+        Start a process whose command line looks like "python3 ... -m <args>".
+
+        :param args: arguments placed after "-m" on the command line
+        :returns: the process started, which is terminated at the end of the test
+        """
+        # With -c, the rest of the arguments is ignored, but visible on the command line
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "-m", *args])
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.terminate)
+        return proc
+
+    def test_find_gui_process(self):
+        proc = self._start_fake_gui("fake.gui.main")
+        self.assertTrue(find_gui_process("fake.gui.main"))
+        self.assertFalse(find_gui_process("fake.gui.mai"))  # Only full module name matches
+        self.assertFalse(find_gui_process("fake.gui.main", standalone=True))
+        proc.terminate()
+        proc.wait()
+        self.assertFalse(find_gui_process("fake.gui.main"))
+
+    def test_find_gui_process_standalone(self):
+        # A viewer is not the main GUI
+        self._start_fake_gui("fake.gui.main", "--standalone", "--file", "test.h5")
+        self.assertFalse(find_gui_process("fake.gui.main"))
+        self.assertTrue(find_gui_process("fake.gui.main", standalone=True))
 
 
 class RunModelOptionsTestCase(unittest.TestCase):

@@ -29,6 +29,7 @@ import re
 import shlex
 import sys
 import time
+
 import notify2
 
 
@@ -49,8 +50,8 @@ RE_MSG_GUI_FAILURE = "Traceback (most recent call last)"
 RE_MSG_BE_HEADER = r"[0-9]+-[0-1][0-9]-[0-3][0-9] [0-2][0-9]:[0-6][0-9]:[0-6][0-9].[0-9]+\t\S+\t\S+:"
 MAX_SHORT_ERROR_LENGTH = 20  # lines
 
-# String as returned by xprop WM_CLASS
-GUI_WM_CLASS = "Odemis"
+# Python module of the GUI, if not specified in the configuration (must match odemis-gui)
+DEFAULT_GUI_MODULE = "odemis.gui.main"
 
 
 def _add_var_config(config, var, content):
@@ -601,30 +602,40 @@ class BackendStarter(object):
         display_log("Odemis back-end", self._config["LOGFILE"])
 
 
-def find_window(wm_class):
+def find_gui_process(gui_module: str, standalone: bool = False) -> bool:
     """
-    wm_class (str): the WM_CLASS to match (eg, as reported by xprop)
-    return (bool): True if at least one window is found with this class
+    Look for a GUI process of the current user, based on its command line.
+    This works independently of the display server (X11 or Wayland).
+
+    :param gui_module: the Python module of the GUI, as passed to "python3 -m"
+    :param standalone: if False, look for the main GUI, and ignore the viewers
+      (ie, the GUI started with --standalone). If True, look only for the viewers.
+    :returns: True if at least one such process is running
     """
-    # Ask xprop for the window (but without actually reading the properties)
+    # Matches "python3 -m odemis.gui.main ...", but not "editor odemis/gui/main.py"
     try:
-        # FIXME: this actually looks for a window with the given *name* wm_class
-        # This sort-of works because the Odemis window also has the name Odemis
-        # however, if another window has the name Odemis (eg, the file explorer), that will match it too
-        # => use wmctrl -x -a wm_class (it will automatically show the window if present and return an error if no window found)
-        # or see this script to lookup a window ID with wmctrl: https://github.com/computefoundation/gnu-linux-shell-scripting/blob/master/scripts/x11_management-output_only/window_property_information/getwindclassbyname
-        # => or xdotool search --classname wm_class
-        # it can also bring the window up with windowactivate
-        found = subprocess.call(["/usr/bin/xprop", "-name", wm_class, "WM_CLASS"],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        out = subprocess.run(["pgrep", "-u", str(os.getuid()), "-a", "-f", "--", "-m %s( |$)" % re.escape(gui_module)],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
     except OSError as ex:
-        # In case xprop is not installed (unlikely)
-        logging.warning("Failed to search for %s: %s", wm_class, ex)
+        logging.warning("Failed to search for process %s: %s", gui_module, ex)
         return False
 
-    # Found -> 0
-    # Not found -> error number (1)
-    return found == 0
+    # Each line is "PID command line"
+    for line in out.splitlines():
+        is_standalone = re.search(r" --standalone( |$)", line) is not None
+        if is_standalone == standalone:
+            return True
+
+    return False
+
+
+def is_gui_running() -> bool:
+    """
+    Check whether the (main) Odemis GUI is running. A viewer is not considered.
+
+    :returns: True if the GUI is running
+    """
+    return find_gui_process(odemis_config.get("GUI", DEFAULT_GUI_MODULE))
 
 
 def show_error_box(caption, message):
@@ -813,7 +824,7 @@ def main(args):
             logging.debug("Back-end already started, so not starting again")
 
         if not options.nogui:
-            if status == driver.BACKEND_RUNNING and find_window(GUI_WM_CLASS):
+            if status == driver.BACKEND_RUNNING and is_gui_running():
                 # TODO: bring window to focus? Unminimize if it is minimized
                 # (see wmctrl or xdotool)
                 logging.info("GUI already started, so not starting again")
