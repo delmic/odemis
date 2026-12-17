@@ -420,14 +420,17 @@ class PnlTabFibsem(wx.Panel):
         self.lbl_fm_roi = create_label(panel, "ROI: central half of the image", self._theme.text_secondary)
         sizer.Add(self.lbl_fm_intensity, flag=wx.ALL, border=5)
         sizer.Add(self.lbl_fm_roi, flag=wx.LEFT | wx.RIGHT | wx.BOTTOM, border=5)
-        self.btn_fm_start = create_text_button(panel, "START MONITORING", 32, self._theme.button_text)
-        sizer.Add(self.btn_fm_start, flag=wx.EXPAND | wx.ALL, border=5)
-        buttons = wx.BoxSizer(wx.HORIZONTAL)
+        self.btn_fm_start = create_text_button(
+            panel, "START MONITORING", height=48, text_colour=self._theme.button_text,
+            contrast_text_colour=self._theme.button_text_contrast, face_colour="blue",
+            icon="ico_meteor_fib_view_fm.png", font_size=self._theme.font_size_primary_action, contrast=True)
+        sizer.Add(self.btn_fm_start, flag=wx.EXPAND | wx.ALL, border=self._theme.spacing_standard)
+        buttons = wx.GridSizer(rows=1, cols=2, vgap=0, hgap=self._theme.spacing_standard)
         self.btn_fm_pause = create_text_button(panel, "PAUSE TRACE", 24, self._theme.button_text)
         self.btn_fm_reset = create_text_button(panel, "CLEAR TRACE", 24, self._theme.button_text)
         for button in (self.btn_fm_pause, self.btn_fm_reset):
-            buttons.Add(button, proportion=1, flag=wx.EXPAND | wx.ALL, border=5)
-        sizer.Add(buttons, flag=wx.EXPAND)
+            buttons.Add(button, flag=wx.EXPAND)
+        sizer.Add(buttons, flag=wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, border=self._theme.spacing_standard)
         self.lbl_fm_status = create_label(panel, "Select an ROI and start monitoring.", self._theme.text_secondary)
         sizer.Add(self.lbl_fm_status, flag=wx.ALL, border=5)
         panel.SetSizer(sizer)
@@ -456,8 +459,7 @@ class PnlTabFibsem(wx.Panel):
             )
             sizer.Add(
                 self._build_save_position_row(panel),
-                flag=wx.LEFT | wx.TOP | wx.BOTTOM,
-                border=5,
+                flag=wx.EXPAND,
             )
 
         panel.SetSizer(sizer)
@@ -569,13 +571,13 @@ class PnlTabFibsem(wx.Panel):
                 face_colour="blue",
                 icon="ico_save.png",
                 font_size=self._theme.font_size_body,
-                size=(180, 48),
                 contrast=True,
             )
             sizer.Add(
                 self.btn_feature_save_position,
+                proportion=1,
                 flag=wx.ALL | wx.EXPAND,
-                border=5,
+                border=self._theme.spacing_standard,
             )
         return sizer
 
@@ -842,22 +844,9 @@ class PnlTabFibsem(wx.Panel):
                 border=self._theme.spacing_standard,
             )
 
-            self.btn_acquire_overview = create_text_button(
-                panel,
-                LABEL_ACQUIRE_OVERVIEW,
-                height=48,
-                text_colour=self._theme.button_text,
-                contrast_text_colour=self._theme.button_text_contrast,
-                font_size=self._theme.font_size_prominent_button,
-            )
             sizer.Add(
-                self.btn_acquire_overview,
-                flag=wx.TOP | wx.BOTTOM | wx.LEFT,
-                border=self._theme.spacing_standard,
-            )
-            sizer.Add(
-                self._build_correlation_row(panel),
-                flag=wx.TOP | wx.BOTTOM | wx.LEFT,
+                self._build_overview_correlation_row(panel),
+                flag=wx.ALL | wx.EXPAND,
                 border=self._theme.spacing_standard,
             )
 
@@ -906,55 +895,29 @@ class PnlTabFibsem(wx.Panel):
     def _build_acquire_row(self, parent: wx.Window) -> wx.Sizer:
         """Build acquisition action, estimate, and progress controls.
 
-        The acquire button and the progress gauge are on the first line. The
-        estimated/remaining time sentence and the cancel button are on the
-        second line, with the cancel button aligned to the right edge so it
-        keeps a fixed position whatever the text length.
+        The full-width acquire button sits above the progress gauge. The time
+        estimate and cancel button share the bottom line, with cancellation
+        aligned to the right edge.
 
         :param parent: Parent window.
         :returns: Acquisition row.
         """
-        button_panel = wx.Panel(parent, size=(200, 48))
-        button_panel.SetBackgroundColour(self._theme.background)
-        with hbox() as button_sizer:
-            self.btn_cryosecom_acquire = create_text_button(
-                button_panel,
-                LABEL_ACQUIRE,
-                height=48,
-                text_colour=self._theme.button_text,
-                contrast_text_colour=self._theme.button_text_contrast,
-                face_colour="blue",
-                icon="ico_acqui.png",
-                font_size=self._theme.font_size_primary_action,
-                contrast=True,
-            )
-            button_sizer.Add(
-                self.btn_cryosecom_acquire,
-                proportion=1,
-                flag=wx.ALIGN_CENTER,
-            )
-        button_panel.SetSizer(button_sizer)
+        self.btn_cryosecom_acquire = create_text_button(
+            parent,
+            LABEL_ACQUIRE,
+            height=48,
+            text_colour=self._theme.button_text,
+            contrast_text_colour=self._theme.button_text_contrast,
+            face_colour="blue",
+            icon="ico_acqui.png",
+            font_size=self._theme.font_size_primary_action,
+            contrast=True,
+        )
 
         with vbox() as sizer:
-            with hbox() as top_sizer:
-                top_sizer.Add(
-                    button_panel,
-                    flag=wx.ALL | wx.ALIGN_CENTER_VERTICAL,
-                    border=2,
-                )
-                self.gauge_cryosecom_acq = wx.Gauge(
-                    parent,
-                    range=100,
-                    size=(50, 10),
-                    style=wx.GA_SMOOTH,
-                )
-                top_sizer.Add(
-                    self.gauge_cryosecom_acq,
-                    proportion=1,
-                    flag=wx.ALIGN_CENTER_VERTICAL | wx.LEFT,
-                    border=self._theme.spacing_standard,
-                )
-            sizer.Add(top_sizer, flag=wx.EXPAND)
+            sizer.Add(self.btn_cryosecom_acquire, flag=wx.EXPAND)
+            self.gauge_cryosecom_acq = wx.Gauge(parent, range=100, size=(50, 10), style=wx.GA_SMOOTH)
+            sizer.Add(self.gauge_cryosecom_acq, flag=wx.TOP | wx.EXPAND, border=self._theme.spacing_standard)
 
             with hbox() as bottom_sizer:
                 with vbox() as text_sizer:
@@ -998,22 +961,31 @@ class PnlTabFibsem(wx.Panel):
             )
         return sizer
 
-    def _build_correlation_row(self, parent: wx.Window) -> wx.Sizer:
-        """Build the FIB/FM correlation action.
+    def _build_overview_correlation_row(self, parent: wx.Window) -> wx.Sizer:
+        """Build equal-width overview and FIB/FM correlation buttons in one row.
 
         :param parent: Parent window.
-        :returns: Correlation action row.
+        :returns: Overview acquisition and correlation row.
         """
-        with hbox() as sizer:
-            self.btn_tdct = create_text_button(
-                parent,
-                "Correlate FIB/FM",
-                height=48,
-                text_colour=self._theme.button_text,
-                contrast_text_colour=self._theme.button_text_contrast,
-                font_size=self._theme.font_size_prominent_button,
-            )
-            sizer.Add(self.btn_tdct)
+        sizer = wx.GridSizer(rows=1, cols=2, vgap=0, hgap=self._theme.spacing_standard)
+        self.btn_acquire_overview = create_text_button(
+            parent,
+            LABEL_ACQUIRE_OVERVIEW,
+            height=48,
+            text_colour=self._theme.button_text,
+            contrast_text_colour=self._theme.button_text_contrast,
+            font_size=self._theme.font_size_button,
+        )
+        self.btn_tdct = create_text_button(
+            parent,
+            "CORRELATE FIB/FM",
+            height=48,
+            text_colour=self._theme.button_text,
+            contrast_text_colour=self._theme.button_text_contrast,
+            font_size=self._theme.font_size_button,
+        )
+        sizer.Add(self.btn_acquire_overview, flag=wx.EXPAND)
+        sizer.Add(self.btn_tdct, flag=wx.EXPAND)
         return sizer
 
     def _build_acquired_section(self, fold_bar: FoldPanelBar) -> None:
