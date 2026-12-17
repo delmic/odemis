@@ -363,9 +363,25 @@ class BackendStarter(object):
                 logging.warning("Failed to create cgroup for memory limitation: %s", ex)
 
         logging.info("Starting back-end...")
-        # The launcher is allowed to run as root without password (sudoers rule),
-        # and reads the log and syntax options directly from odemis.conf.
-        odemisd_cmd = ["sudo", BACKEND_LAUNCHER, modelfile]
+        if os.path.exists(BACKEND_LAUNCHER):
+            # The launcher is allowed to run as root without password (sudoers rule),
+            # and reads the log and syntax options directly from odemis.conf.
+            odemisd_cmd = ["sudo", BACKEND_LAUNCHER, modelfile]
+        else:
+            # Older installation (eg, running the development version with a stable
+            # package installed): the sudoers rule allows to directly run odemisd.
+            # TODO: remove this fallback once systems have the new launcher installed
+            # (ie, after Odemis v3.10 is released).
+            # This can be switched manually by running (but then starting the stable version will require a password):
+            # sudo cp install/linux/usr/bin/odemisd-start-daemon /usr/bin/
+            # sudo cp install/linux/etc/sudoers.d/odemis /etc/sudoers.d/odemis
+            odemisd_cmd = ["sudo", "odemisd", "--daemonize",
+                           "--log-level", self._config["LOGLEVEL"],
+                           "--log-target", self._config["LOGFILE"],
+                           modelfile]
+            if self._config.get("MODEL_STRICT_SYNTAX", "").lower() in ("true", "1"):
+                odemisd_cmd.append("--strict-children")
+
         logging.debug("Running: %s", " ".join(odemisd_cmd))
 
         # odemisd likes to start as root to be able to create /var/run files, but then
