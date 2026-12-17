@@ -19,6 +19,8 @@ You should have received a copy of the GNU General Public License along with
 Odemis. If not, see http://www.gnu.org/licenses/.
 
 """
+import wx
+
 import odemis.gui.model as guimod
 from odemis.gui.comp.fastem_project_list_panel import FastEMProjectList
 from odemis.gui.cont.acquisition import FastEMMultiBeamAcquiController
@@ -56,6 +58,12 @@ class FastEMMultiBeamTab(Tab):
             size=panel.pnl_projects.Size,
             project_tree=main_tab_data.project_tree_mb,
         )
+        # pnl_projects has no sizer of its own, so without this the project
+        # list keeps its construction-time size and never follows resizes.
+        projects_sizer = wx.BoxSizer(wx.VERTICAL)
+        projects_sizer.Add(self.project_list, proportion=1, flag=wx.EXPAND)
+        panel.pnl_projects.SetSizer(projects_sizer)
+        panel.pnl_projects.Layout()
 
         # Acquisition controller
         self._acquisition_controller = FastEMMultiBeamAcquiController(
