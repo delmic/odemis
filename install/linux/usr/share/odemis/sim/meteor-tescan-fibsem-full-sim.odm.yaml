@@ -178,6 +178,9 @@
     dependencies: {focus: "Optical Focus"},
     init: {
         image: "andorcam2-fake-clara.tiff",
+        # Vary only the central region at fixed exposure for FM intensity monitoring.
+        intensity_period: 20.0, # s; set to 0 for a static scene
+        intensity_amplitude: 0.4,
         transp: [-1, 2], # To swap/invert axes
     },
     metadata: {
