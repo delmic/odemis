@@ -18,25 +18,41 @@ You should have received a copy of the GNU General Public License along with
 Odemis. If not, see http://www.gnu.org/licenses/.
 """
 
+import csv
+import threading
+import time
 import unittest
 from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import numpy
 import wx
 
 import odemis.gui.layout as layout
-from odemis import model
+import odemis.gui.model as guimod
+from odemis import dataio, model
 from odemis.acq.feature import (
     FEATURE_ACTIVE,
     FEATURE_DEACTIVE,
     FEATURE_READY_TO_MILL,
     FEATURE_ROUGH_MILLED,
     CryoFeature,
+    feature_decoder,
 )
+from odemis.acq.stream._fluo_monitor import DEFAULT_FM_MONITORING_ROI
+from odemis.driver import simcam, simulated
+from odemis.gui.comp.overlay.base import Vec
 from odemis.gui.comp.viewport import FeatureOverviewViewport, LiveViewport
+from odemis.gui.cont.cryo_project import load_project
 from odemis.gui.cont.features import CryoFeatureController
+from odemis.gui.cont.fm_monitor import FMMonitoringController
 from odemis.gui.cont.milling import AutomatedMillingController, MillingTaskController
+from odemis.gui.cont.tabs.fibsem_tab import FibsemTab
+from odemis.gui.cont.views import ViewPortController
 from odemis.gui.layout.components.panel_tab_fibsem import PnlTabFibsem
 
 
@@ -62,13 +78,411 @@ class PnlTabFibsemTest(unittest.TestCase):
         self.frame.SetSizer(sizer)
         self.frame.Maximize(True)
         self.frame.Show()
+        self.fm_controller = None
         wx.Yield()
 
     def tearDown(self) -> None:
         """Drain callbacks before destroying the FIBSEM panel host frame."""
         wx.Yield()
+        if self.fm_controller is not None:
+            self.fm_controller.terminate()
+            # Drain the existing canvases' delayed redraws before destroying their C++ objects.
+            deadline = time.monotonic() + 0.3
+            while time.monotonic() < deadline:
+                wx.Yield()
+                time.sleep(0.01)
         self.frame.Destroy()
         wx.Yield()
+
+    def _create_fm_monitoring(self) -> FMMonitoringController:
+        """Connect actual simulated optical components to the monitoring UI.
+
+        :returns: Controller using the bottom FIBSEM monitoring panel.
+        """
+        camera = simcam.Camera("camera", "ccd", "andorcam2-fake-clara.tiff", max_res=(128, 128))
+        camera.updateMetadata({model.MD_OUT_WL: (500e-9, 550e-9), model.MD_ROTATION: 0.3,
+                               model.MD_SHEAR: 0.05, model.MD_POS: (1e-3, 2e-3)})
+        light = simulated.Light("light", "light", spectra=[(420e-9, 440e-9, 460e-9, 480e-9, 490e-9)])
+        stage = simulated.Stage("stage", "stage", axes={"x", "y"})
+        focus = simulated.Stage("optical focus", "focus", axes={"z"}, ranges={"z": (-0.01, 0.01)})
+        self.addCleanup(camera.terminate)
+        self.addCleanup(light.terminate)
+        self.addCleanup(stage.terminate)
+        self.addCleanup(focus.terminate)
+        project = TemporaryDirectory()
+        self.addCleanup(project.cleanup)
+        main = SimpleNamespace(ccd=camera, light=light, light_filter=None, stage=stage,
+                               focus=focus, opm=None,
+                               posture_manager=None, debug=model.BooleanVA(False), hw_settings_config={},
+                               is_milling=model.BooleanVA(False), is_acquiring=model.BooleanVA(False),
+                               currentFeature=model.VigilantAttribute(None),
+                               features=model.ListVA([]), overviews=model.ListVA([]),
+                               tab=model.VigilantAttribute(SimpleNamespace(
+                                   conf=SimpleNamespace(pj_last_path=Path(project.name)))))
+        data = guimod.MicroscopyGUIData(main)
+        data.fmMonitoring = model.BooleanVA(False)
+        tab = FibsemTab.__new__(FibsemTab)
+        tab.main_data, tab.tab_data_model, tab.panel = main, data, self.panel
+        definitions = tab._create_views(main, self.panel.viewports)
+        tab.view_controller = ViewPortController(data, self.panel, definitions)
+        self.fm_controller = FMMonitoringController(tab, self.panel)
+        main.is_milling.subscribe(tab._show_milling_progress, init=True)
+        self.addCleanup(main.is_milling.unsubscribe, tab._show_milling_progress)
+        self.fm_controller._toggle_monitoring(wx.CommandEvent())
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            wx.Yield()
+            if (self.fm_controller.stream.image.value is not None
+                    and self.panel.vp_fm_intensity.canvas._data_buffer is not None
+                    and self.panel.vp_fm._roi_overlay.get_physical_sel() is not None):
+                break
+            time.sleep(0.02)
+        self.assertIsNotNone(self.fm_controller.stream.image.value)
+        self.assertIsNotNone(self.panel.vp_fm_intensity.canvas._data_buffer)
+        self.assertIsNotNone(self.panel.vp_fm._roi_overlay.get_physical_sel())
+        return self.fm_controller
+
+    def _send_fm_mouse(self, event_type: int, position: tuple[float, float]) -> None:
+        """Send a native mouse gesture to the live FM canvas.
+
+        :param event_type: wx mouse event type.
+        :param position: Mouse position in viewport coordinates.
+        """
+        event = wx.MouseEvent(event_type)
+        event.SetPosition(wx.Point(*(round(value) for value in position)))
+        self.panel.vp_fm.canvas.GetEventHandler().ProcessEvent(event)
+
+    def test_right_drag_moves_optical_focus_without_changing_roi(self):
+        """Use Localization's focus gesture even when the mouse is over the ROI."""
+        controller = self._create_fm_monitoring()
+        canvas, overlay = self.panel.vp_fm.canvas, self.panel.vp_fm._roi_overlay
+        canvas.fit_view_to_content(recenter=True)
+        wx.Yield()
+        canvas.update_drawing()
+        before_roi = controller.stream.trackingRoi.value
+        focus = controller._data.main.focus
+        before_focus = focus.position.value["z"]
+        start = (overlay.v_point1 + overlay.v_point3) / 2
+        end = start + Vec(0, -40)
+        for event_type, position in ((wx.wxEVT_RIGHT_DOWN, start), (wx.wxEVT_MOTION, end), (wx.wxEVT_RIGHT_UP, end)):
+            self._send_fm_mouse(event_type, position)
+        deadline = time.monotonic() + 2
+        while focus.position.value["z"] == before_focus and time.monotonic() < deadline:
+            wx.Yield()
+            time.sleep(0.01)
+        self.assertGreater(focus.position.value["z"], before_focus)
+        self.assertEqual(controller.stream.trackingRoi.value, before_roi)
+
+    def test_live_fm_click_focuses_view_with_roi_active(self):
+        """Transfer focus from the trace, clearing its marker and retaining the ROI."""
+        controller = self._create_fm_monitoring()
+        before_roi = controller.stream.trackingRoi.value
+        plot = self.panel.vp_fm_intensity.canvas
+        plot.SetFocus()
+        wx.Yield()
+        plot.markline_overlay.val.value = (float(plot._data_buffer[0][-1]), None)
+        for event_type in (wx.wxEVT_LEFT_DOWN, wx.wxEVT_LEFT_UP):
+            self._send_fm_mouse(event_type, (5, 5))
+        wx.Yield()
+        self.assertIsNone(plot.markline_overlay.val.value)
+        self.assertIs(controller._data.focussedView.value, self.panel.vp_fm.view)
+        self.assertTrue(self.panel.vp_fm.HasFocus())
+        self.assertEqual(controller.stream.trackingRoi.value, before_roi)
+        self.assertIsNotNone(self.panel.vp_fm._roi_overlay.get_physical_sel())
+
+    def test_feature_change_clears_trace_while_camera_stays_live(self):
+        """Keep the image live while starting a fresh trace for another feature."""
+        controller = self._create_fm_monitoring()
+        controller.stream.recording.value = False
+        controller._data.main.currentFeature.value = CryoFeature("Feature A", {}, {})
+        controller.stream.intensity.append(controller.stream.raw[0], controller.stream.trackingRoi.value)
+        self.assertEqual(len(controller.stream.intensity.get_history()), 1)
+        controller._data.main.currentFeature.value = CryoFeature("Feature B", {}, {})
+        self.assertEqual(len(controller.stream.intensity.get_history()), 0)
+        self.assertTrue(controller.stream.is_active.value)
+
+    def test_feature_switch_restores_each_monitoring_roi(self):
+        """Keep independently edited ROI positions and dimensions for each feature."""
+        controller = self._create_fm_monitoring()
+        first, second = CryoFeature("Feature A", {}, {}), CryoFeature("Feature B", {}, {})
+        controller._data.main.features.value = [first, second]
+        controller._data.main.currentFeature.value = first
+        controller.stream.trackingRoi.value = (0.1, 0.2, 0.4, 0.6)
+        controller._data.main.currentFeature.value = second
+        self.assertEqual(controller.stream.trackingRoi.value, DEFAULT_FM_MONITORING_ROI)
+        controller.stream.trackingRoi.value = (0.5, 0.4, 0.9, 0.8)
+        controller._data.main.currentFeature.value = first
+        self.assertEqual(controller.stream.trackingRoi.value, (0.1, 0.2, 0.4, 0.6))
+        controller._data.main.currentFeature.value = second
+        self.assertEqual(controller.stream.trackingRoi.value, (0.5, 0.4, 0.9, 0.8))
+        controller.terminate()
+        saved = load_project(controller._data.main.tab.value.conf.pj_last_path)["features"]
+        self.assertEqual([feature_decoder(item).fm_monitoring_roi.value for item in saved],
+                         [first.fm_monitoring_roi.value, second.fm_monitoring_roi.value])
+
+    def test_completed_steps_save_unique_feature_traces(self):
+        """Save raw FM frames, plots, and samples per stage without replacing earlier exports."""
+        controller = self._create_fm_monitoring()
+        controller.stream.recording.value = False
+        feature = CryoFeature("Feature A", {}, {})
+        controller._data.main.currentFeature.value = feature
+        controller.stream.trackingRoi.value = (0.1, 0.2, 0.4, 0.6)
+        controller.stream.intensity.append(controller.stream.raw[0], controller.stream.trackingRoi.value)
+        frame = controller.stream.raw[0].copy()
+        frame.metadata[model.MD_ACQ_DATE] += 0.125
+        controller.stream.intensity.append(frame, controller.stream.trackingRoi.value)
+        samples = controller.stream.intensity.get_history()
+        with TemporaryDirectory() as output:
+            feature.path = output
+            for step in ("Rough Milling 01", "Rough Milling 02", "Rough Milling 02"):
+                controller.save_step(feature, step)
+            images = list(Path(output).glob("*.ome.tiff"))
+            self.assertEqual(len(images), 3)
+            saved = dataio.find_fittest_converter(str(images[0])).read_data(str(images[0]))[0]
+            self.assertEqual(saved.squeeze().shape, frame.shape)
+            self.assertEqual(saved.dtype, frame.dtype)
+            self.assertIn(model.MD_ACQ_DATE, saved.metadata)
+            self.assertEqual(saved.metadata[model.MD_EXTRA_SETTINGS]["FM monitoring"]["ROI"][0],
+                             list(controller.stream.trackingRoi.value))
+            files = list(Path(output).glob("*.png"))
+            self.assertEqual(len(files), 3)
+            self.assertEqual(len(list(Path(output).glob("*.csv"))), 3)
+            filename = files[0]
+            self.assertTrue(wx.Image(str(filename), wx.BITMAP_TYPE_PNG).IsOk())
+            with filename.with_suffix(".csv").open(newline="", encoding="utf-8") as source:
+                rows = list(csv.DictReader(source))
+            numpy.testing.assert_array_equal(
+                [[float(row["mean_roi_intensity_au"]), float(row["timestamp_unix_s"])] for row in rows], samples)
+            for row, sample in zip(rows, samples):
+                acquired = datetime.fromisoformat(row["acquisition_time"])
+                self.assertIsNotNone(acquired.tzinfo)
+                self.assertAlmostEqual(acquired.timestamp(), sample[1], places=5)
+            numpy.testing.assert_array_equal(controller.stream.intensity.get_history(), samples)
+
+    def test_completed_step_saves_fm_image_without_trace_samples(self):
+        """Keep the image export available when intensity recording has been paused."""
+        controller = self._create_fm_monitoring()
+        controller.stream.recording.value = False
+        feature = CryoFeature("Feature A", {}, {})
+        controller._data.main.currentFeature.value = feature
+        with TemporaryDirectory() as output:
+            feature.path = output
+            controller.save_step(feature, "Polishing 01")
+            self.assertEqual(len(list(Path(output).glob("*.ome.tiff"))), 1)
+            self.assertFalse(list(Path(output).glob("*.csv")))
+
+    def test_trace_export_failure_is_reported_without_raising(self):
+        """Report an unwritable feature destination without interrupting milling."""
+        controller = self._create_fm_monitoring()
+        controller.stream.recording.value = False
+        feature = CryoFeature("Feature A", {}, {})
+        controller._data.main.currentFeature.value = feature
+        controller.stream.intensity.append(controller.stream.raw[0], controller.stream.trackingRoi.value)
+        with TemporaryDirectory() as output:
+            destination = Path(output) / "existing-file"
+            destination.touch()
+            feature.path = str(destination)
+            with self.assertLogs(level="ERROR"):
+                controller.save_step(feature, "Polishing 01")
+        wx.Yield()
+        self.assertIn("Could not save FM trace", self.panel.lbl_fm_status.GetLabel())
+
+    def _wait_for_trace_load(self) -> None:
+        """Drain GUI callbacks until the selected CSV has finished loading."""
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            wx.Yield()
+            if self.fm_controller._trace_future is None:
+                break
+            time.sleep(0.01)
+        self.assertIsNone(self.fm_controller._trace_future)
+
+    def test_milling_autostart_requires_visible_monitoring(self):
+        """Start the camera at milling onset only when its monitoring panel is visible."""
+        controller = self._create_fm_monitoring()
+        controller.stop()
+        for visible in (False, True):
+            with self.subTest(visible=visible):
+                controller._data.fmMonitoring.value = visible
+                controller._data.main.is_milling.value = True
+                wx.Yield()
+                self.assertEqual(controller.stream.should_update.value, visible)
+                self.assertEqual(controller.stream.is_active.value, visible)
+                controller._data.main.is_milling.value = False
+                wx.Yield()
+
+    def test_workflow_completion_keeps_monitoring_and_shows_saved_trace(self):
+        """Keep the image live while reviewing the final completed stage after milling."""
+        controller = self._create_fm_monitoring()
+        controller.stream.recording.value = False
+        with TemporaryDirectory() as output:
+            feature = CryoFeature("Feature A", {}, {})
+            feature.path = output
+            controller._data.main.currentFeature.value = feature
+            controller._data.main.is_milling.value = True
+            controller.start_feature(feature)
+            wx.Yield()
+            controller.stream.intensity.append(controller.stream.raw[0], controller.stream.trackingRoi.value)
+            samples = controller.stream.intensity.get_history()
+            controller.save_step(feature, "Polishing 01")
+            controller._data.main.is_milling.value = False
+            self._wait_for_trace_load()
+            self.assertTrue(controller.stream.is_active.value)
+            self.assertTrue(controller.stream.should_update.value)
+            viewport = self.panel.vp_fm_intensity
+            self.assertEqual(viewport.trace_label.GetLabel(), "Feature A - Saved")
+            self.assertIn("Polishing 01", viewport.trace_selector.GetStringSelection())
+            numpy.testing.assert_array_equal(viewport.canvas._data_buffer[1], samples[:, 0])
+            controller._data.main.is_milling.value = True
+            wx.Yield()
+            self.assertEqual(viewport.trace_selector.GetStringSelection(), "Live")
+            self.assertTrue(controller.stream.is_active.value)
+
+    def test_feature_selection_loads_saved_stages_without_changing_live_samples(self):
+        """Review persisted stages and return to the independent live recording buffer."""
+        controller = self._create_fm_monitoring()
+        controller.stream.recording.value = False
+        with TemporaryDirectory() as output:
+            first = Path(output) / "Feature-A-Rough-Milling-01-FM-intensity-2026-12-16T15:00-001.csv"
+            latest = Path(output) / "Feature-A-Polishing-01-FM-intensity-2026-12-16T15:10-001.csv"
+            samples = numpy.array(((10, 1700000000), (8, 1700000200)), dtype=float)
+            controller._write_samples(first, samples)
+            controller._write_samples(latest, samples + (5, 500))
+            feature = CryoFeature("Feature A", {}, {})
+            feature.path = output
+            controller._data.main.currentFeature.value = feature
+            self._wait_for_trace_load()
+            viewport = self.panel.vp_fm_intensity
+            self.assertIn("Polishing 01", viewport.trace_selector.GetStringSelection())
+            self.assertEqual(viewport.hrange.value, (1700000500, 1700000700))
+            viewport.trace_selector.SetFocus()
+            viewport.trace_selector.SetSelection(2)
+            viewport.trace_selector.GetEventHandler().ProcessEvent(wx.CommandEvent(wx.wxEVT_COMBOBOX))
+            self._wait_for_trace_load()
+            self.assertIs(wx.Window.FindFocus(), viewport.canvas)
+            frame = controller.stream.raw[0].copy()
+            frame[:] = 42
+            controller.stream.intensity.append(frame, controller.stream.trackingRoi.value)
+            controller.stream.intensity._updateImage()
+            wx.Yield()
+            numpy.testing.assert_array_equal(viewport.canvas._data_buffer[1], samples[:, 0])
+            self.assertFalse(self.panel.btn_fm_reset.Enabled)
+            viewport.trace_selector.SetFocus()
+            viewport.trace_selector.SetSelection(0)
+            viewport.trace_selector.GetEventHandler().ProcessEvent(wx.CommandEvent(wx.wxEVT_COMBOBOX))
+            wx.Yield()
+            self.assertIs(wx.Window.FindFocus(), viewport.canvas)
+            numpy.testing.assert_array_equal(viewport.canvas._data_buffer[1], (42,))
+            self.assertTrue(self.panel.btn_fm_reset.Enabled)
+            self.assertTrue(controller.stream.is_active.value)
+
+    def test_feature_switch_ignores_outdated_trace_load(self):
+        """Discard an older CSV request when another feature is selected during loading."""
+        controller = self._create_fm_monitoring()
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        controller._trace_executor.submit(gate.wait, 3)
+        with TemporaryDirectory() as output:
+            for name, value in (("Feature A", 10), ("Feature B", 20)):
+                feature = CryoFeature(name, {}, {})
+                directory = Path(output) / name
+                directory.mkdir()
+                feature.path = str(directory)
+                filename = directory / "Polishing-01-FM-intensity-2026-12-16T15:00-001.csv"
+                controller._write_samples(filename, numpy.array(((value, 1700000000),)))
+                controller._data.main.currentFeature.value = feature
+                wx.Yield()
+            gate.set()
+            self._wait_for_trace_load()
+            viewport = self.panel.vp_fm_intensity
+            self.assertEqual(viewport.trace_label.GetLabel(), "Feature B - Saved")
+            numpy.testing.assert_array_equal(viewport.canvas._data_buffer[1], (20,))
+
+    def test_roi_resize_stays_inside_rotated_image(self):
+        """Stop a corner resize at the camera bounds despite image rotation and shear."""
+        controller = self._create_fm_monitoring()
+        controller.stop()
+        canvas, overlay = self.panel.vp_fm.canvas, self.panel.vp_fm._roi_overlay
+        canvas.fit_view_to_content(recenter=True)
+        wx.Yield()
+        canvas.update_drawing()
+        before = controller.stream.trackingRoi.value
+        center = (overlay.v_point1 + overlay.v_point3) / 2
+        self._send_fm_mouse(wx.wxEVT_LEFT_DOWN, center)
+        self._send_fm_mouse(wx.wxEVT_LEFT_UP, center)
+        start = overlay.v_point3
+        end = start + (overlay.v_point3 - overlay.v_point1) * 10
+        for event_type, position in ((wx.wxEVT_LEFT_DOWN, start), (wx.wxEVT_MOTION, end), (wx.wxEVT_LEFT_UP, end)):
+            self._send_fm_mouse(event_type, position)
+        numpy.testing.assert_allclose(controller.stream.trackingRoi.value, before[:2] + (1, 1), atol=1e-6)
+
+    def test_roi_cannot_shrink_below_one_pixel(self):
+        """Keep a nonempty measurement area when a corner crosses the opposite corner."""
+        controller = self._create_fm_monitoring()
+        controller.stop()
+        canvas, overlay = self.panel.vp_fm.canvas, self.panel.vp_fm._roi_overlay
+        canvas.fit_view_to_content(recenter=True)
+        wx.Yield()
+        canvas.update_drawing()
+        center = (overlay.v_point1 + overlay.v_point3) / 2
+        self._send_fm_mouse(wx.wxEVT_LEFT_DOWN, center)
+        self._send_fm_mouse(wx.wxEVT_LEFT_UP, center)
+        start = overlay.v_point3
+        end = overlay.v_point1 - (overlay.v_point3 - overlay.v_point1)
+        for event_type, position in ((wx.wxEVT_LEFT_DOWN, start), (wx.wxEVT_MOTION, end), (wx.wxEVT_LEFT_UP, end)):
+            self._send_fm_mouse(event_type, position)
+        roi = controller.stream.trackingRoi.value
+        numpy.testing.assert_allclose(numpy.subtract(roi[2:], roi[:2]),
+                                      (1 / controller.stream.raw[0].shape[1], 1 / controller.stream.raw[0].shape[0]))
+
+    def test_roi_drag_stays_inside_image_and_preserves_size(self):
+        """Clamp a dragged ROI at the image boundary without changing its dimensions."""
+        controller = self._create_fm_monitoring()
+        controller.stop()
+        canvas, overlay = self.panel.vp_fm.canvas, self.panel.vp_fm._roi_overlay
+        canvas.fit_view_to_content(recenter=True)
+        wx.Yield()
+        canvas.update_drawing()
+        before = controller.stream.trackingRoi.value
+        start = (overlay.v_point1 + overlay.v_point3) / 2
+        end = start + (overlay.v_point3 - overlay.v_point1) * 10
+        for event_type, position in ((wx.wxEVT_LEFT_DOWN, start), (wx.wxEVT_MOTION, end), (wx.wxEVT_LEFT_UP, end)):
+            self._send_fm_mouse(event_type, position)
+        roi = controller.stream.trackingRoi.value
+        numpy.testing.assert_allclose(numpy.subtract(roi[2:], roi[:2]), numpy.subtract(before[2:], before[:2]))
+        self.assertTrue(all(0 <= value <= 1 for value in roi))
+        numpy.testing.assert_allclose(roi[2:], (1, 1))
+
+    def test_dragging_roi_updates_intensity_before_release(self):
+        """Measure the moving rectangle before the mouse button is released."""
+        controller = self._create_fm_monitoring()
+        controller.stop()
+        stream = controller.stream
+        stream.intensity.reset()
+        frame = stream.raw[0].copy()
+        frame[:] = numpy.arange(frame.shape[1])[None, :]
+        frame.metadata[model.MD_ACQ_DATE] = 100
+        stream._onNewData(stream._detector.data, frame)
+        before_roi, before_mean = stream.trackingRoi.value, stream.intensity.currentMean.value
+        canvas = self.panel.vp_fm.canvas
+        canvas.fit_view_to_content(recenter=True)
+        canvas.SetFocus()
+        wx.Yield()
+        canvas.update_drawing()
+        overlay = self.panel.vp_fm._roi_overlay
+        start = (overlay.v_point1 + overlay.v_point3) / 2
+        end = start + Vec(40, 0)
+        self._send_fm_mouse(wx.wxEVT_LEFT_DOWN, start)
+        try:
+            self._send_fm_mouse(wx.wxEVT_MOTION, end)
+            self.assertTrue(overlay.left_dragging)
+            self.assertNotEqual(stream.trackingRoi.value, before_roi)
+            frame = frame.copy()
+            frame.metadata[model.MD_ACQ_DATE] = 101
+            stream._onNewData(stream._detector.data, frame)
+            self.assertNotEqual(stream.intensity.currentMean.value, before_mean)
+        finally:
+            self._send_fm_mouse(wx.wxEVT_LEFT_UP, end)
 
     def test_controller_widget_api_and_initial_state(self) -> None:
         """Expose controller controls with their expected initial state."""
