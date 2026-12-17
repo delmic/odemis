@@ -26,6 +26,8 @@ Odemis. If not, see http://www.gnu.org/licenses/.
 import collections
 import logging
 import math
+from typing import Tuple
+
 import numpy
 import pkg_resources
 import wx
@@ -558,14 +560,21 @@ class SecomAlignTab(Tab):
         return {"b": shift["x"] * math.cos(ang) - shift["y"] * math.sin(ang),
                 "a": shift["x"] * math.sin(ang) + shift["y"] * math.cos(ang)}
 
-    def _onSEMpxs(self, pixel_size):
+    @call_in_wx_main
+    def _onSEMpxs(self, pixel_size: Tuple[float, float]) -> None:
         """ Called when the SEM pixel size changes, which means the FoV changes
 
-        pixel_size (tuple of 2 floats): in meter
+        :param pixel_size: in meter
         """
         eshape = self.tab_data_model.main.ebeam.shape
         fov_size = (eshape[0] * pixel_size[0], eshape[1] * pixel_size[1])  # m
         semv_size = self.panel.vp_align_sem.Size  # px
+        if semv_size[0] <= 0 or semv_size[1] <= 0:
+            # The view is not laid out yet (eg, at init) => use its expected (fixed) size
+            semv_size = self.panel.vp_align_sem.GetEffectiveMinSize()
+            if semv_size[0] <= 0 or semv_size[1] <= 0:  # Very unlikely, but updating the mpp is not very important anyway
+                logging.info("SEM view size undefined %s, cannot adjust its mpp", semv_size)
+                return
 
         # compute MPP to fit exactly the whole FoV
         mpp = (fov_size[0] / semv_size[0], fov_size[1] / semv_size[1])
