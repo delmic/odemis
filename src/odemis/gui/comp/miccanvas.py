@@ -4,7 +4,7 @@ Created on 6 Feb 2012
 
 @author: Éric Piel
 
-Copyright © 2012-2021 Éric Piel, Philip Winkler, Delmic
+Copyright © 2012-2026 Éric Piel, Philip Winkler, Delmic
 
 This file is part of Odemis.
 
@@ -111,6 +111,8 @@ class DblMicroscopeCanvas(canvas.DraggableCanvas):
     .fit_view_to_next_image (Boolean): False by default. If True, next time an image
       is received, it will ensure the whole content fits the view (and reset
       this flag).
+    .fit_view_on_image_resize: If True, fit after the acquired image dimensions
+      change. Disabled by default to preserve manual zoom in other tabs.
     """
 
     def __init__(self, *args, **kwargs):
@@ -121,6 +123,8 @@ class DblMicroscopeCanvas(canvas.DraggableCanvas):
 
         self.abilities |= {CAN_ZOOM, CAN_FOCUS, CAN_MOVE_STAGE}
         self.fit_view_to_next_image = True
+        self.fit_view_on_image_resize = False
+        self._image_shapes: tuple[tuple[int, ...], ...] = ()
 
         # Current (tool) mode. TODO: Make platform (secom/sparc) independent
         # and use listen to .tool (cf SparcCanvas)
@@ -541,7 +545,7 @@ class DblMicroscopeCanvas(canvas.DraggableCanvas):
                 return rgba_da
         return format_rgba_darray(da)
 
-    def _convert_streams_to_images(self):
+    def _convert_streams_to_images(self) -> None:
         """ Temporary function to convert the StreamTree to a list of images as the canvas
         currently expects.
 
@@ -551,7 +555,8 @@ class DblMicroscopeCanvas(canvas.DraggableCanvas):
         # add the images in order
         ims = []
         im_cache = []
-        for rgbim, blend_mode, name, _ in images:
+        image_shapes = []
+        for rgbim, blend_mode, name, projection in images:
             if isinstance(rgbim, tuple): # tuple of tuple of tiles
                 if len(rgbim) == 0 or len(rgbim[0]) == 0:
                     continue
@@ -560,6 +565,10 @@ class DblMicroscopeCanvas(canvas.DraggableCanvas):
                 # Calculate the shape and the center of the total image composed of the tiles
                 tiles_merged_shape = util.img.getTilesSize(rgbim)
                 pos = get_center_of_tiles(rgbim, tiles_merged_shape)
+                if self.fit_view_on_image_resize:
+                    source = projection.stream if isinstance(projection, DataProjection) else projection
+                    # Tile coverage changes during manual zoom, but the acquired image size does not.
+                    image_shapes.append(source.raw[0].shape[:2] if source.raw else tiles_merged_shape)
 
                 # Convert to RGBA (reusing the cached ones if possible)
                 # Note: all the .metadata of all rgba_tile is empty and only the metadata of the
@@ -582,6 +591,8 @@ class DblMicroscopeCanvas(canvas.DraggableCanvas):
                 # creates a 2D tuple with the converted tiles
                 rgba_im = tuple(new_array)
             else:
+                if self.fit_view_on_image_resize:
+                    image_shapes.append(rgbim.shape[:2])
                 # Get converted RGBA image from cache, or create it and cache it
                 # On large images it costs 100 ms (per image and per canvas)
                 rgba_im = self._format_rgba_darray_cached(rgbim)
@@ -603,6 +614,11 @@ class DblMicroscopeCanvas(canvas.DraggableCanvas):
 
         # TODO: Canvas needs to accept the NDArray (+ specific attributes recorded separately).
         self.set_images(ims)
+        if image_shapes:
+            shapes = tuple(image_shapes)
+            if shapes != self._image_shapes:
+                self.fit_view_to_next_image = True
+            self._image_shapes = shapes
 
         # For debug only:
         # if images:

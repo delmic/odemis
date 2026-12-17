@@ -43,6 +43,7 @@ from odemis.acq.feature import (
     CryoFeature,
     feature_decoder,
 )
+from odemis.acq.stream import StaticFIBStream
 from odemis.acq.stream._fluo_monitor import DEFAULT_FM_MONITORING_ROI
 from odemis.driver import simcam, simulated
 from odemis.gui.comp.overlay.base import Vec
@@ -189,6 +190,28 @@ class PnlTabFibsemTest(unittest.TestCase):
         self.assertTrue(self.panel.vp_fm.HasFocus())
         self.assertEqual(controller.stream.trackingRoi.value, before_roi)
         self.assertIsNotNone(self.panel.vp_fm._roi_overlay.get_physical_sel())
+
+    def test_reference_resolution_change_refits_after_stream_replacement(self):
+        """Preserve manual zoom for equal dimensions and refit a differently sized replacement."""
+        controller = self._create_fm_monitoring()
+        controller.stop()
+        view = self.panel.vp_secom_br.view
+        frame = controller.stream.raw[0]
+        first = StaticFIBStream("Reference", frame)
+        view.addStream(first)
+        view.stream_tree.getProjections()[0]._updateImage()
+        wx.Yield()
+        fitted_mpp = view.mpp.value
+        view.mpp.value = fitted_mpp / 4
+        view.lastUpdate.value = time.time()
+        wx.Yield()
+        self.assertAlmostEqual(view.mpp.value / (fitted_mpp / 4), 1, places=5)
+        view.removeStream(first)
+        view.addStream(StaticFIBStream("New reference", frame[::2, ::2]))
+        view.stream_tree.getProjections()[0]._updateImage()
+        wx.Yield()
+        self.assertGreater(view.mpp.value, fitted_mpp / 4)
+        self.assertLess(view.mpp.value, fitted_mpp)
 
     def test_feature_change_clears_trace_while_camera_stays_live(self):
         """Keep the image live while starting a fresh trace for another feature."""

@@ -100,6 +100,9 @@ class PnlTabFibsem(wx.Panel):
                 flag=wx.EXPAND,
             )
 
+        for viewport in (self.vp_secom_tl, self.vp_secom_tr, self.vp_secom_br, self.vp_fm):
+            viewport.canvas.fit_view_on_image_resize = True
+
         self.SetSizer(root_sizer)
         self.Layout()
 
