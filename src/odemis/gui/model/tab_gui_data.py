@@ -2,7 +2,7 @@
 """
 :created: 16 Feb 2012
 :author: Éric Piel
-:copyright: © 2012 - 2022 Éric Piel, Rinze de Laat, Philip Winkler, Delmic
+:copyright: © 2012-2026 Éric Piel, Rinze de Laat, Philip Winkler, Delmic
 
 This file is part of Odemis.
 
@@ -491,6 +491,8 @@ class CryoFIBSEMGUIData(CryoGUIData):
         self.patterns = model.ListVA()
 
         self.view_posture = model.VigilantAttribute(Posture.SEM_IMAGING)
+        # Bottom panel visibility is independent of fluorescence acquisition.
+        self.fmMonitoring = model.BooleanVA(False)
 
     def _on_project_path_change(self, _):
         config = conf.get_acqui_conf()

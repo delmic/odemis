@@ -41,6 +41,7 @@ from odemis.acq.feature import (
     feature_decoder,
 )
 from odemis.acq.move import Posture
+from odemis.acq.stream._fluo_monitor import DEFAULT_FM_MONITORING_ROI
 from odemis.gui.cont.cryo_project import (
     get_feature_dir,
     sanitize_feature_name,
@@ -127,6 +128,7 @@ class TestCryoProject(unittest.TestCase):
                 list(DEFAULT_MILLING_ALIGNMENT_AREA),
             )
             self.assertIsNone(feature_data.pop("system_state"))
+            self.assertEqual(feature_data.pop("fm_monitoring_roi"), list(DEFAULT_FM_MONITORING_ROI))
         self.assertEqual(reloaded_project_data["features"], project_data["features"])
         self.assertEqual(reloaded_project_data["overviews"], project_data["overviews"])
         for feature, legacy_feature in zip(main_data.features.value, legacy_features):
@@ -285,6 +287,17 @@ class TestCryoProject(unittest.TestCase):
         self.assertEqual(feature_data["milling_alignment_area"], [0.1, 0.2, 0.4, 0.5])
         self.assertEqual(feature_decoder(feature_data).milling_alignment_area.value,
                          feature.milling_alignment_area.value)
+
+    def test_invalid_fm_monitoring_roi_keeps_default(self):
+        """Keep a project loadable when its saved monitoring rectangle is invalid."""
+        feature = CryoFeature("Feature-1", {}, {}, milling_tasks={})
+        self.main_data.features.value = [feature]
+        save_project(self.main_data)
+        feature_data = load_project(self.test_dir)["features"][0]
+        feature_data["fm_monitoring_roi"] = (0.8, 0.2, 0.4, 0.6)
+        with self.assertLogs(level=logging.WARNING):
+            restored = feature_decoder(feature_data)
+        self.assertEqual(restored.fm_monitoring_roi.value, DEFAULT_FM_MONITORING_ROI)
 
     def test_image_operations(self):
         """Tests that the image operations work properly."""
