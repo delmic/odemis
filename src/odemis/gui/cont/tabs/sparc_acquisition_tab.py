@@ -25,6 +25,7 @@ Odemis. If not, see http://www.gnu.org/licenses/.
 
 import collections
 import logging
+from typing import List
 
 import wx
 
@@ -46,6 +47,14 @@ from odemis.acq.stream import (
 )
 from odemis.gui.comp import popup
 from odemis.gui.comp.sparc2_roi_manager_panel import Sparc2ROIManagerPanel
+from odemis.gui.comp.view_selector import (
+    VIEW_KIND_AR,
+    VIEW_KIND_AR_SPECTRUM,
+    VIEW_KIND_CHRONOGRAPH,
+    VIEW_KIND_SEM,
+    VIEW_KIND_SPECTRUM,
+    VIEW_KIND_TEMPORAL_SPECTRUM,
+)
 from odemis.gui.comp.viewport import (
     MicroscopeViewport,
     PlotViewport,
@@ -65,6 +74,7 @@ from odemis.gui.model import (
     TOOL_RECTANGLE,
     TOOL_ROI,
     TOOL_SPOT,
+    TOOL_VIEW_LAYOUT,
 )
 from odemis.gui.util import call_in_wx_main
 
@@ -156,30 +166,37 @@ class SparcAcquisitionTab(Tab):
 
         # Depending on HW choose which viewport should initialized. We don't initialize viewports
         # which will never be needed.
-        # For the 2x2 view, we need at least 4 viewports, so in case we don't have enough viewports,
-        # we fill it up by default with a monochromator viewport
         if main_data.streak_ccd:
-            vpv[viewports[3]] = {
+            vpv[panel.vp_sparc_ts] = {
                 "name": "Temporal Spectrum",
                 "stream_classes": TemporalSpectrumStream,
             }
-            viewport_br = panel.vp_sparc_ts
         if main_data.isAngularSpectrumSupported():
-            vpv[viewports[5]] = {
+            vpv[panel.vp_sparc_as] = {
                 "name": "AR Spectrum",
                 "stream_classes": AngularSpectrumStream,
             }
-            viewport_br = panel.vp_sparc_as
-        if main_data.monochromator or main_data.time_correlator or len(vpv) < 4:
-            vpv[viewports[4]] = {
+        if main_data.monochromator or main_data.time_correlator:
+            vpv[panel.vp_sparc_br] = {
                 "name": "Temporal Intensity",
                 "stream_classes": (MonochromatorSettingsStream, ScannedTemporalSettingsStream),
             }
-            viewport_br = panel.vp_sparc_br
 
-        # Hide the viewports which are not at the bottom-right at init
-        for vp in (panel.vp_sparc_ts, panel.vp_sparc_as, panel.vp_sparc_br):
-            vp.Shown = vp is viewport_br
+        # Type of data of each viewport, to select the icon in the view menu.
+        # Also covers the viewports connected later by plugins (eg, spectrum_raw).
+        self._vp_kinds = {
+            panel.vp_sparc_tl: VIEW_KIND_SEM,
+            panel.vp_sparc_tr: VIEW_KIND_AR,
+            panel.vp_sparc_bl: VIEW_KIND_SPECTRUM,
+            panel.vp_sparc_ts: VIEW_KIND_TEMPORAL_SPECTRUM,
+            panel.vp_sparc_as: VIEW_KIND_AR_SPECTRUM,
+            panel.vp_sparc_br: VIEW_KIND_CHRONOGRAPH,
+        }
+
+        # At init, only the SEM view is visible. The other views are shown by the
+        # ViewLayoutController, when a compatible stream is added.
+        for vp in viewports:
+            vp.Shown = vp is panel.vp_sparc_tl
 
         # Add connection to SEM hFoV if possible
         if main_data.ebeamControlsMag:
@@ -187,6 +204,10 @@ class SparcAcquisitionTab(Tab):
             viewports[0].canvas.fit_view_to_next_image = False
 
         self.view_controller = viewcont.ViewPortController(tab_data, panel, vpv)
+
+        # Display the name of each view on its canvas, to tell them apart in the grid
+        # (including the views added later by plugins)
+        tab_data.views.subscribe(self._on_views, init=True)
 
         # Create Stream Bar Controller
         self._stream_controller = SparcStreamsController(
@@ -196,34 +217,12 @@ class SparcAcquisitionTab(Tab):
             view_ctrl=self.view_controller,
         )
 
-        # Connect the view selection buttons
-        buttons = collections.OrderedDict([
-            (
-                panel.btn_sparc_view_all,
-                (None, panel.lbl_sparc_view_all)),
-            (
-                panel.btn_sparc_view_tl,
-                (panel.vp_sparc_tl, panel.lbl_sparc_view_tl)),
-            (
-                panel.btn_sparc_view_tr,
-                (panel.vp_sparc_tr, panel.lbl_sparc_view_tr)),
-            (
-                panel.btn_sparc_view_bl,
-                (panel.vp_sparc_bl, panel.lbl_sparc_view_bl)),
-            (
-                panel.btn_sparc_view_br,
-                (viewport_br, panel.lbl_sparc_view_br)),
-        ])
-
-        self._view_selector = viewcont.ViewButtonController(tab_data, panel, buttons, viewports)
-
         # The sem stream is always visible, so add it by default
         sem_stream_cont = self._stream_controller._add_sem_stream("Secondary electrons survey", main_data.sed, add_to_view=True)
         sem_stream_cont.stream_panel.show_remove_btn(False)
         sem_stream_cont.stream_panel.show_visible_btn(False)
         self.sem_stream = sem_stream_cont.stream
 
-        tab_data.streams.subscribe(self._arrangeViewports, init=True)
         # Set anchor region dwell time to the same value as the SEM survey
         self.sem_stream.emtDwellTime.subscribe(self._copyDwellTimeToAnchor, init=True)
 
@@ -238,6 +237,17 @@ class SparcAcquisitionTab(Tab):
             self.tb.add_tool(TOOL_ROI, tab_data.tool)
         self.tb.add_tool(TOOL_ACT_ZOOM_FIT, self.view_controller.fitViewToContent)
         # TODO: autofocus tool if there is an ebeam-focus
+        # View layout button: switch between one view and all the available views
+        # (which depend on the streams present), and choose a view via its menu.
+        self.tb.add_tool(TOOL_VIEW_LAYOUT, lambda evt: None)  # handled by the controller
+        # While a stream not shown in the SEM view plays (eg, AR Spectrum), only the
+        # SEM view and the view of that stream are displayed.
+        self._view_layout_controller = viewcont.SparcViewLayoutController(
+            tab_data,
+            self.tb.get_button(TOOL_VIEW_LAYOUT),
+            self._get_view_kind,
+            main_view=panel.vp_sparc_tl.view,
+        )
 
         tab_data.tool.subscribe(self.on_tool_change)
 
@@ -366,28 +376,25 @@ class SparcAcquisitionTab(Tab):
     def acquisition_controller(self):
         return self._acquisition_controller
 
-    def _arrangeViewports(self, streams):
+    def _get_view_kind(self, view: guimod.View) -> str:
         """
-        Called when the .streams is updated, when a new stream is playing. The .streams is reordered every
-        time a new stream is playing. Playing stream becomes the first in the list.
-        It picks the last playing stream between the TemporalSpectrumStream and the AngularSpectrumStream.
+        :param view: one of the views of the tab
+        :returns: the type of data displayed by the view (VIEW_KIND_*), or "" if unknown
         """
-        # Check if there is one of the stream that matters
-        for s in streams:
-            if isinstance(s, TemporalSpectrumStream):
-                br_view = self.panel.vp_sparc_ts.view
-                break
-            elif isinstance(s, AngularSpectrumStream):
-                br_view = self.panel.vp_sparc_as.view
-                break
-            elif isinstance(s, (MonochromatorSettingsStream, ScannedTemporalSettingsStream)):  # Monochromator/Time-correlator
-                br_view = self.panel.vp_sparc_br.view
-                break
-        else:  # No need to care
-            return
+        try:
+            vp = self.view_controller.get_viewport_by_view(view)
+        except IndexError:
+            return ""
+        return self._vp_kinds.get(vp, "")
 
-        # Switch the last view to the most fitting one
-        self.tab_data_model.visible_views.value[3] = br_view
+    @call_in_wx_main
+    def _on_views(self, views: List[guimod.View]) -> None:
+        """
+        Display the name of each view on its canvas.
+        :param views: all the views of the tab
+        """
+        for vp in self.view_controller.views_to_viewports(views):
+            vp.show_view_name()
 
     def on_tool_change(self, tool):
         """ Ensure spot position is always defined when using the spot """
@@ -436,6 +443,8 @@ class SparcAcquisitionTab(Tab):
 
         self._ebeam_blanker_ctrl.enable(not is_acquiring)
         self.tb.enable(not is_acquiring)
+        # Changing the displayed view is still allowed during acquisition
+        self.tb.enable_button(TOOL_VIEW_LAYOUT, True)
         if self._roi_manager:
             # The ROI tools are only enabled in some cases, so restore their state
             self._roi_manager.update_tools()

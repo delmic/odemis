@@ -547,6 +547,10 @@ class SparcAcquisitionGUIData(MicroscopyGUIData):
         assert main.microscope is not None
         MicroscopyGUIData.__init__(self, main)
 
+        # Either one view, or all the views available (which depend on the streams present)
+        self.viewLayout = model.IntEnumerated(VIEW_LAYOUT_ONE,
+                                              choices={VIEW_LAYOUT_ONE, VIEW_LAYOUT_DYNAMIC})
+
         # more tools: for selecting the sub-region of acquisition
 
         self.tool.choices = {

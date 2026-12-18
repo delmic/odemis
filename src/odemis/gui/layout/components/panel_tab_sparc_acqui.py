@@ -22,7 +22,7 @@ import wx
 
 import odemis.gui.layout as layout
 from odemis.gui import img
-from odemis.gui.comp.buttons import ImageButton, ViewButton
+from odemis.gui.comp.buttons import ImageButton
 from odemis.gui.comp.foldpanelbar import CaptionBar, FoldPanelBar
 from odemis.gui.comp.grid import ViewportGrid
 from odemis.gui.comp.stream_bar import StreamBar
@@ -78,11 +78,12 @@ class PnlTabSparcAcqui(wx.Panel):
         self.Layout()
 
     def _build_view_controls(self) -> wx.Panel:
-        """Build the toolbar and viewport selector column.
+        """Build the left column: toolbar and log button.
+        The column is only as wide as its content.
 
         :returns: Left control column.
         """
-        self.pnl_left = wx.Panel(self, size=(200, -1))
+        self.pnl_left = wx.Panel(self)
         self.pnl_left.SetBackgroundColour(self._theme.background)
 
         with vbox() as outer_sizer:
@@ -93,79 +94,17 @@ class PnlTabSparcAcqui(wx.Panel):
             self.sparc_acq_toolbar = ToolBar(self.pnl_left, style=wx.VERTICAL)
             outer_sizer.Add(self.sparc_acq_toolbar, flag=wx.ALIGN_RIGHT)
 
-            # Middle spacer
+            # Bottom spacer
             outer_sizer.Add((0, 0), proportion=1, flag=wx.EXPAND)
 
-            # View selector (without toolbar)
-            outer_sizer.Add(
-                self._build_view_selector(self.pnl_left),
-                proportion=1,
-                flag=wx.BOTTOM | wx.EXPAND,
-                border=self._theme.spacing_standard,
-            )
             outer_sizer.Add(
                 self._build_log_button(self.pnl_left),
-                flag=wx.BOTTOM | wx.LEFT | wx.RIGHT,
+                flag=wx.BOTTOM | wx.ALIGN_CENTER_HORIZONTAL,
                 border=self._theme.spacing_standard,
             )
 
         self.pnl_left.SetSizer(outer_sizer)
         return self.pnl_left
-
-    def _build_view_selector(self, parent: wx.Window) -> wx.Sizer:
-        """Build the view selector labels and buttons.
-
-        :param parent: Parent window.
-        :returns: View selector sizer.
-        """
-        with vbox() as selector_sizer:
-            selector_specs = (
-                ("lbl_sparc_view_all", "btn_sparc_view_all", False, True),
-                ("lbl_sparc_view_tl", "btn_sparc_view_tl", True, True),
-                ("lbl_sparc_view_tr", "btn_sparc_view_tr", True, True),
-                ("lbl_sparc_view_bl", "btn_sparc_view_bl", True, True),
-                ("lbl_sparc_view_br", "btn_sparc_view_br", True, False),
-            )
-            for label_name, button_name, top_padding, bottom_border in selector_specs:
-                selector_sizer.Add(
-                    self._build_view_label(parent, label_name, top_padding=top_padding),
-                    flag=wx.RIGHT | wx.ALIGN_RIGHT,
-                    border=18,
-                )
-
-                button = self._view_button(parent)
-                setattr(self, button_name, button)
-                selector_sizer.Add(
-                    button,
-                    flag=(wx.BOTTOM if bottom_border else 0) | wx.ALIGN_RIGHT,
-                    border=6 if bottom_border else 0,
-                )
-
-        return selector_sizer
-
-    def _build_view_label(
-        self,
-        parent: wx.Window,
-        attribute: str,
-        top_padding: bool,
-    ) -> wx.Sizer:
-        """Build a vertical sizer containing one view selector label.
-
-        :param parent: Parent window.
-        :param attribute: Public attribute name for the label.
-        :param top_padding: Whether the label has top padding.
-        :returns: Label sizer.
-        """
-        with vbox() as label_sizer:
-            label = wx.StaticText(parent, label="view")
-            label.SetForegroundColour(self._theme.text_secondary)
-            setattr(self, attribute, label)
-            label_sizer.Add(
-                label,
-                flag=wx.BOTTOM | (wx.TOP if top_padding else 0),
-                border=2,
-            )
-        return label_sizer
 
     def _build_log_button(self, parent: wx.Window) -> ImageButton:
         """Build the log panel toggle button.
@@ -182,14 +121,6 @@ class PnlTabSparcAcqui(wx.Panel):
         )
         self.btn_log.SetToolTip(TOOLTIP_OPEN_LOG_PANEL)
         return self.btn_log
-
-    def _view_button(self, parent: wx.Window) -> ViewButton:
-        """Create a default view selector button.
-
-        :param parent: Parent window.
-        :returns: View selector button.
-        """
-        return ViewButton(parent, face_colour="def")
 
     def _build_viewport_roi_manager_panel(self) -> wx.Panel:
         """Build the viewport grid together with the ROI manager header and
