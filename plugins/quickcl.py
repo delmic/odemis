@@ -28,7 +28,7 @@ import numpy
 from odemis import dataio, model, gui, util
 from odemis.gui.model import TabName
 from odemis.acq import stream, acqmng
-from odemis.acq.stream import CLStream, SEMStream, MonochromatorSettingsStream, CLSettingsStream
+from odemis.acq.stream import CLStream, SEMStream, MonochromatorSettingsStream, CLSettingsStream, LargeAreaMixin
 from odemis.dataio import png
 from odemis.gui.comp import canvas
 from odemis.gui.conf import get_acqui_conf
@@ -97,17 +97,32 @@ class ContentAcquisitionDialog(AcquisitionDialog):
         self.Fit()
 
 
-class LiveCLStream(SEMStream):
+class LiveCLStream(LargeAreaMixin, SEMStream):
     """
     Same as the SEMStream, but different class to convince the GUI it's a CLStream
     Also provide a special logScale mode where the projection is applied with a
     logarithmic scale (beta).
     """
 
-    def __init__(self, name, detector, dataflow, emitter, **kwargs):
+    def __init__(self, name, detector, dataflow, emitter, l2=None, **kwargs):
+        """
+        l2 (None or Actuator with "x" axis): lens 2 (aka "lens-switch"). If provided, it is
+          moved according to .largeArea (default False, so out of the optical path) when the
+          stream is active. Needed for the monochromator, as the optical path manager doesn't
+          move lens 2 in "monochromator" mode.
+        """
         super(LiveCLStream, self).__init__(name, detector, dataflow, emitter, **kwargs)
+        self._setup_large_area(l2)
         self.logScale = model.BooleanVA(False)
         self.logScale.subscribe(self._on_log_scale)
+
+    def _linkHwVAs(self):
+        super()._linkHwVAs()
+        self._link_large_area()
+
+    def _unlinkHwVAs(self):
+        super()._unlinkHwVAs()
+        self._unlink_large_area()
 
     def _on_log_scale(self, uselog):
         # Force recomputing the intensity range
@@ -244,11 +259,17 @@ class QuickCLPlugin(Plugin):
         # Note: for now we don't really support SPARC with BOTH CL-detector and
         # monochromator.
         if main_data.monochromator:
+            # Lens 2 is not moved by the optical path manager in monochromator mode
+            l2 = main_data.lens_switch
+            if not (l2 and "x" in l2.axes and main_data.opm
+                    and main_data.opm.affects(l2.name, main_data.monochromator.name)):
+                l2 = None
             self._mn_stream = LiveCLStream(
                 "Monochromator",
                 main_data.monochromator,
                 main_data.monochromator.data,
                 main_data.ebeam,
+                l2=l2,
                 focuser=main_data.ebeam_focus,
                 emtvas=emtvas,
                 detvas=get_local_vas(main_data.monochromator, main_data.hw_settings_config),
