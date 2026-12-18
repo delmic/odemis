@@ -1026,7 +1026,7 @@ class Scanner(model.Emitter):
         with self.parent._acq_progress_lock:
             new_fov = self._device_handler.GetViewField() * 1e-3
 
-        if prev_fov != new_fov:
+        if not util.almost_equal(prev_fov, new_fov, atol=0.1e-9):
             self.horizontalFoV._value = new_fov
             self.horizontalFoV.notify(new_fov)
 
@@ -1094,10 +1094,19 @@ class Scanner(model.Emitter):
                 self.shift._value = new_shift
                 self.shift.notify(new_shift)
 
-    def _setHorizontalFOV(self, value):
+    def _setHorizontalFOV(self, value: float) -> float:
+        """
+        Set the horizontal field of view on the device.
+        :param value: The desired horizontal field of view in meters.
+        :return: The actual horizontal field of view set on the device in meters.
+        """
+        cur_fov = self._device_handler.GetViewField() * 1e-3
+        if util.almost_equal(value, cur_fov, atol=0.1e-9):
+            logging.debug("Horizontal FOV requested %s m is the same as current value, skipping hardware call", value)
+            return value
+
         # The requested value can deviate from the actual value, for instance when requesting above the maximum.
         # The value will be automatically clipped to the range of the hardware.
-        # Stop any current scan
         self._device_handler.ScStopScan()
         with self.parent._acq_progress_lock:
             # FOV to mm to comply with Tescan API
