@@ -227,7 +227,12 @@ class DeviceHandler:
             logging.debug(f"SharkSEM: Calling {func.__name__} with args: {args} and kwargs: {kwargs}")
             # Use the shared device lock to synchronize access to the SharkSEM API.
             with self._call_lock:
-                return func(*args, **kwargs)
+                ret = func(*args, **kwargs)
+            if isinstance(ret, (int, float, str)):
+                logging.debug("SharkSEM: Call returned: %s", ret)
+            else:
+                logging.debug("SharkSEM: Call returned a value of type: %s", type(ret).__name__)
+            return ret
 
         def method(*args, **kwargs):
             """
