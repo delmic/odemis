@@ -121,6 +121,7 @@ class FrMainTest(unittest.TestCase):
             "btn_tab_inspection",
             "btn_tab_sparc_chamber",
             "btn_tab_align",
+            "btn_tab_sparc_align",
         )
         for name in names:
             with self.subTest(name=name):

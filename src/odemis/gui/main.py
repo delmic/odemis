@@ -257,13 +257,13 @@ class OdemisGUIApp(wx.App):
                     {
                         "name": TabName.SPARC_ALIGN.value,
                         "controller": SparcAlignTab,
-                        "button": self.main_frame.btn_tab_align,
+                        "button": self.main_frame.btn_tab_sparc_align,
                         "panel": PnlTabSparcAlign
                     },
                     {
                         "name": TabName.SPARC2_ALIGN.value,
                         "controller": Sparc2AlignTab,
-                        "button": self.main_frame.btn_tab_align,
+                        "button": self.main_frame.btn_tab_sparc_align,
                         "panel": PnlTabSparc2Align
                     },
                 ])
