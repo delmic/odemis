@@ -901,8 +901,24 @@ def parse_sparc2_samples(sample_centers: Mapping) -> Dict[str, Sparc2Sample]:
     Each sample type is associated with a list of entries. Each entry can contain the shape of the
     sample (see create_sample_shape(), with the "center" in absolute stage coordinates) and
     the "materials" available for that shape. If an entry has no shape, its materials are
-    available for all the dimensions of the sample type. Invalid entries are skipped.
+    available for all the dimensions of the sample type. Duplicate materials are merged.
     Ex: {"wafer": [{"shape": "circle", "center": [0.0, 0.0], "radius": 77.1e-3, "materials": ["SiC", "Si"]}]}
+
+    As the metadata comes from the microscope file, it is validated:
+    - sample_centers must be a mapping, otherwise no sample type is returned.
+    - The entries of a sample type must be a list (or tuple), otherwise the sample type is skipped.
+    - Each entry must be a mapping, otherwise it is skipped.
+    - The "materials" of an entry, if present, must be a list of non-empty strings, otherwise the
+      entry is skipped.
+    - If the entry has a "shape", it must be accepted by create_sample_shape(), and have a "center"
+      of 2 finite numbers. The dimensions (radius for a circle, size for other shapes) must be
+      finite positive numbers. Otherwise, the entry is skipped.
+    - An entry with neither shape nor materials is skipped.
+    - If a sample type has entries, but all of them are invalid, the sample type is skipped. A sample
+      type with an empty list of entries is valid: it has no standard dimensions nor materials.
+
+    No exception is raised on invalid metadata: each problem is reported as a warning in the log,
+    and the invalid part is ignored, so that the rest of the samples can still be used.
     :param sample_centers: the MD_SAMPLE_CENTERS metadata.
     :returns: sample type name -> sample type.
     """
@@ -917,6 +933,7 @@ def parse_sparc2_samples(sample_centers: Mapping) -> Dict[str, Sparc2Sample]:
             continue
 
         sample = Sparc2Sample(type=sample_type)
+        has_valid_entry = False
         for entry in entries:
             if not isinstance(entry, Mapping):
                 logging.warning("Skipping invalid entry %r of sample type %s", entry, sample_type)
@@ -958,6 +975,11 @@ def parse_sparc2_samples(sample_centers: Mapping) -> Dict[str, Sparc2Sample]:
             for m in materials:
                 if m not in sample.materials[shape]:
                     sample.materials[shape].append(m)
+            has_valid_entry = True
+
+        if entries and not has_valid_entry:
+            logging.warning("Skipping sample type %s, none of its entries is valid", sample_type)
+            continue
         samples[sample_type] = sample
 
     return samples

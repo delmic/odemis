@@ -141,6 +141,26 @@ class ParseSparc2SamplesTestCase(unittest.TestCase):
         self.assertEqual(samples["wafer"].dimensions, [])
         self.assertEqual(samples["wafer"].get_materials(None), ["SiC"])
 
+    def test_center_wrong_length_skipped(self):
+        samples = parse_sparc2_samples({
+            "wafer": [{"shape": "circle", "center": [0.0, 0.0, 0.0], "radius": 75e-3},
+                      {"shape": "circle", "center": [0.0, 0.0], "radius": 100e-3}],
+        })
+
+        dimensions = samples["wafer"].dimensions
+        self.assertEqual(len(dimensions), 1)
+        self.assertEqual(dimensions[0].radius, 100e-3)
+
+    def test_sample_type_without_valid_entry(self):
+        samples = parse_sparc2_samples({
+            "wafer": [{"shape": "circle", "radius": 1e-3},  # no center
+                      {"materials": []}],  # neither shape nor materials
+            "glass": [],  # no standard dimensions nor materials: valid
+        })
+
+        self.assertEqual(list(samples.keys()), ["glass"])
+        self.assertEqual(samples["glass"].dimensions, [])
+
 
 if __name__ == "__main__":
     unittest.main()
