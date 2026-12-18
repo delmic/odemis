@@ -2497,6 +2497,8 @@ def images_to_export_data(streams, view_hfw, view_pos,
     def _ensure_proj_mpp(projection, min_mpp):
         img_received = threading.Event()
         new_proj = RGBSpatialProjection(projection.stream)
+        # Same position as shown (it also updates the range of .rect to the corrected image)
+        new_proj.metadata_correction.value = projection.metadata_correction.value
         new_proj.rect.value = projection.rect.value
         new_proj.mpp.value = new_proj.mpp.clip(min_mpp)  # set pixel size to desired number
         streams[stream_idx] = new_proj

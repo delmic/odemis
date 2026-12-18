@@ -61,6 +61,9 @@ class StaticStream(Stream):
         """
         super(StaticStream, self).__init__(name, None, None, None, raw=raw, *args, **kwargs)
 
+        # Posture (odemis.acq.move.Posture) of the stage at acquisition, or None if unknown
+        self.posture = model.VigilantAttribute(None)
+
         self._ht_needs_recompute = threading.Event()
         self._hthread = None
 

@@ -22,7 +22,7 @@ import unittest
 import numpy
 
 from odemis import model
-from odemis.util import img_md, testing
+from odemis.util import img_md, testing, transform
 
 logging.getLogger().setLevel(logging.DEBUG)
 
@@ -274,6 +274,81 @@ class TestApplyMdCorrections(unittest.TestCase):
             self.assertEqual(orig_md[k], simpl_md[k])
         for k in [model.MD_ROTATION_COR, model.MD_PIXEL_SIZE_COR, model.MD_POS_COR]:
             self.assertNotIn(k, simpl_md)
+
+
+
+def _image_corners(md: dict, shape: tuple[int, int] = (200, 300)) -> numpy.ndarray:
+    """
+    Compute the corners of an image, to compare images independently of their metadata.
+    :param md: the metadata of the image
+    :param shape: the shape of the image, in pixels (height, width)
+    :returns: the world coordinates of the 4 corners of the image
+    """
+    mat = img_md.get_img_transformation_matrix(md)
+    h, w = shape
+    offsets = numpy.array([(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)])
+    return numpy.asarray(md[model.MD_POS]) + offsets @ mat.T
+
+
+def _corrected_corners(md: dict, correction: dict) -> numpy.ndarray:
+    """
+    Compute the corners of an image, after applying a correction with apply_md_corrections().
+    :param md: the metadata of the image
+    :param correction: the correction metadata
+    :returns: the world coordinates of the 4 corners of the corrected image
+    """
+    md = dict(md)
+    img_md.apply_md_corrections(md, correction)
+    return _image_corners(md)
+
+
+class TestCorrectionTransform(unittest.TestCase):
+
+    def setUp(self):
+        self.pivot = (1e-3, -2e-3)
+        self.cor = {model.MD_POS_COR: (5e-6, -3e-6), model.MD_ROTATION_COR: 0.05, model.MD_PIXEL_SIZE_COR: (1.02, 1.02)}
+        self.md = {model.MD_POS: self.pivot, model.MD_PIXEL_SIZE: (1e-6, 1e-6), model.MD_ROTATION: 0.0}
+
+    def test_pivot_image(self):
+        """The correction converted for its own pivot image is the original correction"""
+        cor = img_md.CorrectionTransform.from_correction(self.cor, self.pivot).to_correction(self.pivot)
+        testing.assert_tuple_almost_equal(cor[model.MD_POS_COR], self.cor[model.MD_POS_COR])
+        self.assertEqual(cor[model.MD_ROTATION_COR], self.cor[model.MD_ROTATION_COR])
+        self.assertEqual(cor[model.MD_PIXEL_SIZE_COR], self.cor[model.MD_PIXEL_SIZE_COR])
+
+    def test_inverse_round_trip(self):
+        """The inverse maps an image by T^-1, so T brings its corners back"""
+        md = dict(self.md, **{model.MD_POS: (1.3e-3, -1.8e-3), model.MD_ROTATION: 0.2})
+        tf = img_md.CorrectionTransform.from_correction(self.cor, self.pivot)
+        inv_cor = tf.inverse().to_correction(md[model.MD_POS])
+        numpy.testing.assert_allclose(tf.affine.apply(_corrected_corners(md, inv_cor)),
+                                      _image_corners(md), rtol=0, atol=1e-12)
+
+    def test_adjacent_images(self):
+        """Two adjacent images are both mapped by T, so they keep their relative layout"""
+        rot = 0.3  # Same MD_ROTATION for both images, with anisotropic scaling
+        cor = dict(self.cor, **{model.MD_PIXEL_SIZE_COR: (1.05, 0.97)})
+        md_a = dict(self.md, **{model.MD_ROTATION: rot})
+        md_b = dict(md_a, **{model.MD_POS: (self.pivot[0] + 300e-6 * math.cos(rot),
+                                            self.pivot[1] + 300e-6 * math.sin(rot))})
+        tf = img_md.CorrectionTransform.from_correction(cor, self.pivot, rot)
+        for md in (md_a, md_b):
+            numpy.testing.assert_allclose(_corrected_corners(md, tf.to_correction(md[model.MD_POS])),
+                                          tf.affine.apply(_image_corners(md)), rtol=0, atol=1e-12)
+
+    def test_move_group(self):
+        """Moving two images as a group maps both by the same transformation D∘T"""
+        md_b = dict(self.md, **{model.MD_POS: (self.pivot[0] + 300e-6, self.pivot[1] - 100e-6)})
+        group_pivot, shift, drot, scale = (1.1e-3, -2.1e-3), (4e-6, -7e-6), 0.1, 1.03
+        move = transform.AffineTransform(scale * transform.rotation_matrix_from_angle(-drot))
+        tf = img_md.CorrectionTransform.from_correction(self.cor, self.pivot)
+        group_move = img_md.CorrectionTransform.from_move(group_pivot, shift, drot, scale)
+        for md in (self.md, md_b):
+            img_cor = tf.to_correction(md[model.MD_POS])
+            new_cor = img_md.CorrectionTransform.from_correction(img_cor, md[model.MD_POS]).then(group_move)
+            expected = move.apply(tf.affine.apply(_image_corners(md)) - group_pivot) + group_pivot + shift
+            numpy.testing.assert_allclose(_corrected_corners(md, new_cor.to_correction(md[model.MD_POS])),
+                                          expected, rtol=0, atol=1e-12)
 
 
 class TestRotateImage(unittest.TestCase):

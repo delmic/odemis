@@ -406,7 +406,7 @@ def _assert_is_rotation_matrix(matrix: numpy.ndarray) -> None:
         raise LinAlgError("Matrix is not a proper rotation matrix")
 
 
-def _rotation_matrix_from_angle(angle: float) -> numpy.ndarray:
+def rotation_matrix_from_angle(angle: float) -> numpy.ndarray:
     """
     Returns the 2x2 rotation matrix for a given angle.
 
@@ -422,7 +422,7 @@ def _rotation_matrix_from_angle(angle: float) -> numpy.ndarray:
 
     Examples
     --------
-    >>> _rotation_matrix_from_angle(numpy.pi / 2.)
+    >>> rotation_matrix_from_angle(numpy.pi / 2.)
     array([[ 0., -1.],
            [ 1.,  0.]])
 
@@ -530,7 +530,7 @@ def _transformation_matrix_from_implicit(
         raise ValueError("The scale factor should be positive.")
     if squeeze <= 0:
         raise ValueError("The squeeze factor should be positive.")
-    R = _rotation_matrix_from_angle(rotation)
+    R = rotation_matrix_from_angle(rotation)
     L = numpy.array([(1, 0), (shear, 1)], dtype=float)
     D = numpy.array([squeeze, 1.0 / squeeze], dtype=float)
     return scale * R @ (L * D) @ L.T  # type: ignore
@@ -603,7 +603,7 @@ def alt_transformation_matrix_from_implicit(
         The transformation matrix.
 
     """
-    R = _rotation_matrix_from_angle(rotation)
+    R = rotation_matrix_from_angle(rotation)
     S = scale * numpy.eye(2)
     if form == "RSU":
         U = numpy.array([(1, shear), (0, 1)])
@@ -1173,7 +1173,7 @@ class ScalingTransform(AffineTransform):
         k2 = numpy.square(a12) / b1 + numpy.square(a21) / b2
         k3 = 2 * (a11 * a12 / b1 - a21 * a22 / b2)
         phi = 0.5 * numpy.arctan2(k3, k1 - k2)
-        R = _rotation_matrix_from_angle(phi)
+        R = rotation_matrix_from_angle(phi)
         scales = numpy.einsum("ij,ji->j", R, alpha) / beta
         return scales * R
 

@@ -24,7 +24,7 @@ data streams coming from the microscope.
 """
 
 import logging
-from typing import Callable
+from typing import Callable, Optional
 
 from odemis import acq
 from odemis.gui.comp import buttons
@@ -176,6 +176,13 @@ class StreamBar(wx.Panel):
         :param callback: Callable receiving the stream instance.
         """
         self._on_user_remove_callback = callback
+
+    def get_on_user_remove_callback(self) -> Optional[Callable]:
+        """Get the callback called on explicit user stream-panel removal.
+
+        :returns: the callback, or None if not set
+        """
+        return self._on_user_remove_callback
 
     def on_streamp_destroy(self, evt: wx.Event):
         """

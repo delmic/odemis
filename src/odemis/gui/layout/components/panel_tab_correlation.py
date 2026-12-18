@@ -37,7 +37,6 @@ from odemis.gui.layout.util.fonts import set_font
 from odemis.gui.layout.util.sizers import hbox, vbox
 from odemis.gui.layout.util.widgets import (
     create_chevron_button,
-    create_combo,
     create_text_button,
 )
 
@@ -320,46 +319,6 @@ class PnlTabCorrelation(wx.Panel):
         self._add_control_row(
             grid,
             parent,
-            "Reference Frame",
-            create_combo(
-                parent,
-                (250, -1),
-                readonly=True,
-                text_colour=self._theme.text_edit,
-                background_colour=self._theme.background,
-                tooltip=(
-                    "The reference frame defines the base images that others "
-                    "will be correlated to. This allows selecting positions "
-                    "from the correlated images. Images in the reference "
-                    "frame cannot be moved."
-                ),
-            ),
-            "cmb_correlation_reference",
-            5,
-        )
-        self._add_control_row(
-            grid,
-            parent,
-            "Move Stream",
-            create_combo(
-                parent,
-                (250, -1),
-                readonly=True,
-                text_colour=self._theme.text_edit,
-                background_colour=self._theme.background,
-                tooltip=(
-                    "Select a stream to move. Shift + Left Click to Move the "
-                    "Stream.  Use the arrow keys to move the stream. Use "
-                    "Shift + Left / Right Arrow Keys to control Rotation. "
-                    "Use Shift + Up / Down Arrow Keys to control scale."
-                ),
-            ),
-            "cmb_correlation_stream",
-            5,
-        )
-        self._add_control_row(
-            grid,
-            parent,
             "Translation Step Size",
             self._unit_ctrl(parent, 1e-6, 1e-6, 0.0, 10.0, "m"),
             "dxy_step_cntrl",
@@ -386,7 +345,7 @@ class PnlTabCorrelation(wx.Panel):
         return grid
 
     def _build_action_panel(self, parent: wx.Window) -> wx.Panel:
-        """Build the correlate and export action buttons.
+        """Build the export action button.
 
         :param parent: Parent settings panel.
         :returns: Action button panel.
@@ -395,23 +354,6 @@ class PnlTabCorrelation(wx.Panel):
         panel.SetBackgroundColour(self._theme.field_background)
 
         with vbox() as sizer:
-            self.btn_correlate = create_text_button(
-                panel,
-                label="CORRELATE IMAGES",
-                height=48,
-                text_colour=self._theme.button_text,
-                contrast_text_colour=self._theme.button_text_contrast,
-                face_colour="blue",
-                icon="feature_active_selected.png",
-                size=(382, -1),
-                contrast=True,
-            )
-            sizer.Add(
-                self.btn_correlate,
-                flag=wx.ALL,
-                border=self._theme.spacing_standard,
-            )
-
             self.btn_export = create_text_button(
                 panel,
                 label="EXPORT IMAGE",

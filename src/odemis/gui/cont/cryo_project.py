@@ -25,7 +25,7 @@ import os
 import re
 from packaging.version import Version
 from pathlib import Path
-from typing import Any, Dict, List, Iterable, Optional
+from typing import Any, Dict, List, Iterable, Optional, Tuple
 from odemis.acq.move import Posture
 from odemis.util.filepath import is_relative_to
 
@@ -52,10 +52,22 @@ LEGACY_POSTURE_REGISTRY = {
 }
 
 PROJECT_NAME = "project.json"
-PROJECT_VERSION = "1.1"
+PROJECT_VERSION = "1.2"
 LEGACY_PROJECT_NAME = "features.json"
 IMG_FILENAME = "filename"
 IMG_IN_FILE_IDS = "in_file_indices"
+IMG_IN_FILE_ID = "in_file_index"
+# Keys of the overview corrections (see CRYO_PROJECT_CHANGELOG.md)
+CORRECTION_METADATA = "metadata"
+CORRECTION_REFERENCE = "reference"
+CORRECTION_PIVOT = "pivot"
+CORRECTION_MOVING = "moving"
+FRAME_ACQ_TYPE = "acquisition_type"
+FRAME_POSTURE = "posture"
+
+OverviewKey = Tuple[str, int]  # (absolute filename, in-file index) of an overview image
+Frame = Tuple[str, Optional[Posture]]  # (MD_AT_*, posture): coordinate system of a set of images
+FrameCorrectionKey = Tuple[Frame, Frame]  # (moving frame, reference frame)
 TRASH_SUFFIX = "_trash"
 
 # Characters which are not allowed in a feature name, as it's also used as directory name
@@ -156,14 +168,20 @@ def load_project(project_dir: os.PathLike) -> dict:
     Handles legacy projects.
 
     :param project_dir: path to the project directory
-    :return: the loaded project in a structured manner (features and overviews)
+    :return: the loaded project, with the keys "features", "overviews" (absolute filenames),
+        "overview_corrections" and "frame_corrections" (as in main_data)
     """
     project_dir = Path(project_dir)
+    overview_corrections = {}
+    frame_corrections = {}
     try:
         # Read features
         project = read_project_file(project_dir / PROJECT_NAME)
         features = project["features"]
         overviews = project["overviews"]
+        # Not present in projects older than 1.2
+        overview_corrections = deserialize_overview_corrections(project.get("overview_corrections", []), project_dir)
+        frame_corrections = deserialize_frame_corrections(project.get("frame_corrections", []))
         project_version = Version(project.get("version", "0.0"))
         # Section where we can handle backwards compatibility later.
         if project_version.major < 1:
@@ -222,7 +240,8 @@ def load_project(project_dir: os.PathLike) -> dict:
         focus_pos = feature["fm_focus_position"]
         if focus_pos and len(focus_pos) == 1 and "z" in focus_pos:
             feature["fm_focus_position"] = {Posture.FM_IMAGING.value: focus_pos}
-    return {"overviews": overviews, "features": features}
+    return {"overviews": overviews, "features": features,
+            "overview_corrections": overview_corrections, "frame_corrections": frame_corrections}
 
 
 def find_overviews_in_folder(overviews: List[Dict[str, Any]], project_dir: os.PathLike) -> List[Dict[str, Any]]:
@@ -255,11 +274,11 @@ def serialize_project_data(main_data: "CryoMainGUIData") -> Dict:
     """
     Convert the in-memory project data with complex structure to a serialized form,
     so it can be nicely persisted on disk.
-    :param main_data: the application GUI data
+    :param main_data: the application GUI data, with the overview_controller which provides the overview entries
     :return: the serialized project data
     """
     features = main_data.features.value
-    overviews = main_data.overviews.value
+    overviews = main_data.overview_controller.get_project_overview_entries()
     project_dir = main_data.tab.value.conf.pj_last_path
     feature_list = []
     for feature in features:
@@ -283,7 +302,147 @@ def serialize_project_data(main_data: "CryoMainGUIData") -> Dict:
         feature_list.append(feature_item)
 
     overview_list = serialize_images(overviews, project_dir)
-    return {"version": PROJECT_VERSION, "features": feature_list, "overviews": overview_list}
+    return {"version": PROJECT_VERSION, "features": feature_list, "overviews": overview_list,
+            "overview_corrections": serialize_overview_corrections(main_data.overview_corrections.value, project_dir),
+            "frame_corrections": serialize_frame_corrections(main_data.frame_corrections.value)}
+
+
+def _to_relative_filename(filename: os.PathLike, project_dir: os.PathLike) -> Optional[str]:
+    """
+    Convert a filename to the form stored in the project: relative to the project directory.
+    :param filename: the absolute filename
+    :param project_dir: the project directory
+    :returns: the filename relative to the project directory, or None if it is outside of it
+    """
+    path = Path(filename)
+    if not is_relative_to(path, project_dir):
+        logging.warning("Skip saving reference to %s, which is outside of the project directory", path)
+        return None
+    return str(path.relative_to(project_dir))
+
+
+def _to_absolute_filename(filename: str, project_dir: os.PathLike) -> Optional[str]:
+    """
+    Convert a filename stored in the project to an absolute filename.
+    :param filename: the filename, relative to the project directory
+    :param project_dir: the project directory
+    :returns: the absolute filename, or None if the filename is not relative
+    """
+    path = Path(filename)
+    if path.is_absolute():
+        logging.warning("Skip loading reference to %s: only relative paths are allowed", path)
+        return None
+    return str(Path(project_dir) / path)
+
+
+def _serialize_frame(frame: Frame) -> Dict[str, Optional[str]]:
+    """
+    Convert a frame to its JSON form.
+    :param frame: the acquisition type and posture
+    :returns: the frame in JSON form
+    """
+    acq_type, posture = frame
+    return {FRAME_ACQ_TYPE: acq_type, FRAME_POSTURE: None if posture is None else Posture(posture).value}
+
+
+def _deserialize_frame(entry: Dict[str, Optional[str]]) -> Frame:
+    """
+    Convert a frame from its JSON form.
+    :param entry: the output of _serialize_frame()
+    :returns: the acquisition type and posture
+    :raises ValueError: if the posture is unknown
+    """
+    posture = entry[FRAME_POSTURE]
+    return str(entry[FRAME_ACQ_TYPE]), None if posture is None else Posture(posture)
+
+
+def _deserialize_metadata(md: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Convert correction metadata from its JSON form.
+    :param md: the correction metadata, as read from the JSON file
+    :returns: the correction metadata, with the JSON lists converted back to tuples
+    """
+    return {k: tuple(v) if isinstance(v, list) else v for k, v in md.items()}
+
+
+def serialize_overview_corrections(corrections: Dict[OverviewKey, Dict[str, Any]],
+                                   project_dir: os.PathLike) -> List[Dict[str, Any]]:
+    """
+    Convert the exact corrections of the overviews to their JSON form.
+    :param corrections: main_data.overview_corrections
+    :param project_dir: the project directory
+    :returns: the corrections in JSON form, with filenames relative to the project directory (see
+        CRYO_PROJECT_CHANGELOG.md). Corrections of images outside of the project directory are skipped.
+    """
+    entries = []
+    for (filename, index), correction in corrections.items():
+        filename_rel = _to_relative_filename(filename, project_dir)
+        if filename_rel is None:
+            continue
+        references = []
+        for ref_filename, ref_index in correction.get(CORRECTION_REFERENCE, []):
+            ref_filename_rel = _to_relative_filename(ref_filename, project_dir)
+            if ref_filename_rel is not None:
+                references.append({IMG_FILENAME: ref_filename_rel, IMG_IN_FILE_ID: ref_index})
+        entries.append({IMG_FILENAME: filename_rel, IMG_IN_FILE_ID: index,
+                        CORRECTION_METADATA: correction[CORRECTION_METADATA], CORRECTION_REFERENCE: references})
+    return entries
+
+
+def deserialize_overview_corrections(entries: List[Dict[str, Any]],
+                                     project_dir: os.PathLike) -> Dict[OverviewKey, Dict[str, Any]]:
+    """
+    Convert the exact corrections of the overviews from their JSON form.
+    :param entries: the output of serialize_overview_corrections()
+    :param project_dir: the project directory
+    :returns: the corrections as in main_data.overview_corrections. Invalid entries are skipped.
+    """
+    corrections = {}
+    for entry in entries:
+        try:
+            filename = _to_absolute_filename(entry[IMG_FILENAME], project_dir)
+            if filename is None:
+                continue
+            references = []
+            for ref in entry.get(CORRECTION_REFERENCE, []):
+                ref_filename = _to_absolute_filename(ref[IMG_FILENAME], project_dir)
+                if ref_filename is not None:
+                    references.append((ref_filename, int(ref[IMG_IN_FILE_ID])))
+            corrections[(filename, int(entry[IMG_IN_FILE_ID]))] = {
+                CORRECTION_METADATA: _deserialize_metadata(entry[CORRECTION_METADATA]),
+                CORRECTION_REFERENCE: references,
+            }
+        except (KeyError, TypeError, ValueError) as ex:
+            logging.warning("Skip loading invalid overview correction %s: %s", entry, ex)
+    return corrections
+
+
+def serialize_frame_corrections(corrections: Dict[FrameCorrectionKey, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Convert the frame corrections to their JSON form.
+    :param corrections: main_data.frame_corrections
+    :returns: the corrections in JSON form (see CRYO_PROJECT_CHANGELOG.md)
+    """
+    return [{CORRECTION_MOVING: _serialize_frame(moving), CORRECTION_REFERENCE: _serialize_frame(reference),
+             CORRECTION_METADATA: correction[CORRECTION_METADATA], CORRECTION_PIVOT: correction[CORRECTION_PIVOT]}
+            for (moving, reference), correction in corrections.items()]
+
+
+def deserialize_frame_corrections(entries: List[Dict[str, Any]]) -> Dict[FrameCorrectionKey, Dict[str, Any]]:
+    """
+    Convert the frame corrections from their JSON form.
+    :param entries: the output of serialize_frame_corrections()
+    :returns: the corrections as in main_data.frame_corrections. Invalid entries (e.g. unknown posture) are skipped.
+    """
+    corrections = {}
+    for entry in entries:
+        try:
+            key = (_deserialize_frame(entry[CORRECTION_MOVING]), _deserialize_frame(entry[CORRECTION_REFERENCE]))
+            corrections[key] = {CORRECTION_METADATA: _deserialize_metadata(entry[CORRECTION_METADATA]),
+                                CORRECTION_PIVOT: tuple(entry[CORRECTION_PIVOT])}
+        except (KeyError, TypeError, ValueError) as ex:
+            logging.warning("Skip loading invalid frame correction %s: %s", entry, ex)
+    return corrections
 
 
 def add_image(images: List[Dict[str, Any]], filename: os.PathLike, indices: Optional[Iterable[int]] = None):
@@ -327,13 +486,11 @@ def serialize_images(images: List[Dict[str, Any]], project_dir: os.PathLike) -> 
     """
     images_serialized = []
     for image in images:
-        image_path = Path(image[IMG_FILENAME])
         # Everything acquired in Odemis is being stored in the project dir, skip if somehow otherwise.
-        if not is_relative_to(image_path, project_dir):
-            logging.warning("Skip saving image outside of project directory to project file.")
+        image_filename_rel = _to_relative_filename(image[IMG_FILENAME], project_dir)
+        if image_filename_rel is None:
             continue
-        image_filename_rel = image_path.relative_to(project_dir)
-        image_serialized = {IMG_FILENAME: str(image_filename_rel)}
+        image_serialized = {IMG_FILENAME: image_filename_rel}
         # In-file ids not always known at this point, so we allow to write an image without the in-file ids.
         if IMG_IN_FILE_IDS in image:
             image_serialized[IMG_IN_FILE_IDS] = list(image[IMG_IN_FILE_IDS])
@@ -350,16 +507,12 @@ def deserialize_images(images: List[Dict[str, Any]], project_dir: os.PathLike) -
     """
     images_deserialized = []
     for image in images:
-        image_path = Path(image[IMG_FILENAME])
         # Only relative paths are allowed in the project file, skip if somehow otherwise.
-        if image_path.is_absolute():
-            logging.warning(
-                "Skip loading image with absolute path from project file. "
-                "Only relative paths are allowed."
-            )
+        image_filename = _to_absolute_filename(image[IMG_FILENAME], project_dir)
+        if image_filename is None:
             continue
 
         image_deserialized = image.copy()
-        image_deserialized[IMG_FILENAME] = str(Path(project_dir) / image_path)
+        image_deserialized[IMG_FILENAME] = image_filename
         images_deserialized.append(image_deserialized)
     return images_deserialized
