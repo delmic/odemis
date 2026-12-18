@@ -215,6 +215,24 @@ class MainFrame(wx.Frame):
                 border=20,
             )
 
+            self.btn_tab_sparc_chamber = self._tab_button(
+                self.pnl_tabbuttons, LABEL_CHAMBER
+            )
+            sizer.Add(
+                self.btn_tab_sparc_chamber,
+                flag=wx.LEFT | wx.ALIGN_BOTTOM,
+                border=20,
+            )
+
+            self.btn_tab_sparc_align = self._tab_button(
+                self.pnl_tabbuttons, "ALIGNMENT"
+            )
+            sizer.Add(
+                self.btn_tab_sparc_align,
+                flag=wx.LEFT | wx.ALIGN_BOTTOM,
+                border=20,
+            )
+
             self.btn_tab_secom_streams = self._tab_button(
                 self.pnl_tabbuttons, LABEL_STREAMS
             )
@@ -279,15 +297,6 @@ class MainFrame(wx.Frame):
             )
 
             sizer.AddStretchSpacer()
-
-            self.btn_tab_sparc_chamber = self._tab_button(
-                self.pnl_tabbuttons, LABEL_CHAMBER
-            )
-            sizer.Add(
-                self.btn_tab_sparc_chamber,
-                flag=wx.LEFT | wx.ALIGN_BOTTOM,
-                border=20,
-            )
 
             self.temperature_display = wx.StaticText(
                 self.pnl_tabbuttons,
