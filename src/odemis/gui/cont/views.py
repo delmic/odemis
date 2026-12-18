@@ -22,6 +22,7 @@ This file is part of Odemis.
 
 import copy
 import logging
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 import numpy
 import wx
@@ -32,6 +33,12 @@ import odemis.util.dataio as udataio
 from odemis.acq import stream
 from odemis.gui import model
 from odemis.gui.comp.grid import ViewportGrid
+from odemis.gui.comp.view_selector import (
+    VIEW_KIND_ALL,
+    MenuToggleButton,
+    ViewMenuItem,
+    ViewMenuPopup,
+)
 from odemis.gui.conf import get_acqui_conf
 from odemis.gui.evt import EVT_KNOB_PRESS
 from odemis.gui.model import CHAMBER_PUMPING
@@ -162,7 +169,14 @@ class ViewPortController(object):
             visible_viewports = self.views_to_viewports(visible_views)
 
             if isinstance(parent, ViewportGrid):
-                parent.set_visible_viewports(visible_viewports)
+                # In single view layout, only the focused view is shown (but all the
+                # visible ones are kept enabled, so that they are kept up-to-date).
+                fv = self._data_model.focussedView.value
+                if (self._data_model.viewLayout.value == model.VIEW_LAYOUT_ONE
+                    and fv in visible_views):
+                    parent.set_visible_viewports(self.views_to_viewports([fv]))
+                else:
+                    parent.set_visible_viewports(visible_viewports)
                 parent.set_enabled_viewports(visible_viewports)
 
         finally:
@@ -178,11 +192,12 @@ class ViewPortController(object):
             if view not in self._data_model.views.value:
                 raise ValueError("Unknown view %s!" % view)
 
-        self._set_visible_views(visible_views)
-
-        # Ensure the focused view is always one that is visible
+        # Ensure the focused view is always one that is visible. Done first, so that
+        # in single view layout, the newly focused view is the one displayed.
         if visible_views and self._data_model.focussedView.value not in visible_views:
             self._data_model.focussedView.value = visible_views[0]
+
+        self._set_visible_views(visible_views)
 
     def _on_focussed_view(self, view):
         """
@@ -655,6 +670,315 @@ class OverviewController(object):
             # Keep a reference
             self._bkg_ovv_subs[p] = add_bkg_ovv
             p.image.subscribe(add_bkg_ovv, init=True)
+
+
+class ViewLayoutController:
+    """
+    Controls the "view layout" button, which switches between a single view and
+    all the available views, and lets the user pick a specific view via its menu
+    (opened by long press or right-click on the button).
+
+    A view is available only if a compatible stream is present in the tab (or
+    if it is marked as always available). Views added to the tab after init (eg,
+    by a plugin) are also handled.
+
+    What is displayed is decided, by order of priority, by:
+    * the choice of the user (via the button or its menu),
+    * the automatic layout (cf _get_auto_views(), which subclasses can override),
+    * otherwise all the available views.
+    The choice of the user is forgotten when a new view becomes available, or
+    when the automatic layout changes, so that the user sees the new content.
+
+    The views displayed are written in the .visible_views of the tab data.
+    The tab data must accept VIEW_LAYOUT_ONE and VIEW_LAYOUT_DYNAMIC as .viewLayout.
+    """
+
+    def __init__(self, tab_data: model.MicroscopyGUIData, button: MenuToggleButton,
+                 get_view_kind: Callable[[model.View], str],
+                 always_available: Iterable[model.View] = ()) -> None:
+        """
+        :param tab_data: the tab data, with the views already created. All its views
+            can be displayed, in the order of .views.
+        :param button: the button to control
+        :param get_view_kind: returns the type of a view (VIEW_KIND_*), which
+            defines its icon in the menu.
+        :param always_available: views which are available even if no compatible
+            stream is present.
+        """
+        self._tab_data = tab_data
+        self._button = button
+        self._get_view_kind = get_view_kind
+        self._always_available = set(always_available)
+
+        # Views which can currently be displayed (in display order)
+        self._available: List[model.View] = []
+        # Choice of the user: (VIEW_LAYOUT_ONE, view) or (VIEW_LAYOUT_DYNAMIC, None),
+        # or None if the user hasn't chosen (or the choice was reset)
+        self._user_choice: Optional[Tuple[int, Optional[model.View]]] = None
+
+        button.Bind(wx.EVT_BUTTON, self._on_click)
+        button.menu_handler = self._show_menu
+        button.SetToolTip("Click: switch between one view and all views\n"
+                          "Hold or right-click: choose the view")
+
+        tab_data.views.subscribe(self._on_views)
+        tab_data.streams.subscribe(self._on_streams, init=True)
+        tab_data.viewLayout.subscribe(self._on_view_layout, init=True)
+
+    def get_available_views(self, streams: List[acqstream.Stream]) -> List[model.View]:
+        """
+        :param streams: the streams present in the tab
+        :returns: the views which can display at least one of the streams (or are
+            always available), in the display order.
+        """
+        return [v for v in self._tab_data.views.value
+                if v in self._always_available
+                or any(isinstance(s, v.stream_classes) for s in streams)]
+
+    @call_in_wx_main
+    def _on_views(self, _: List[model.View]) -> None:
+        """
+        Called when views are added to the tab (eg, by a plugin).
+        """
+        self._streams_changed(self._tab_data.streams.value)
+
+    @call_in_wx_main
+    def _on_streams(self, streams: List[acqstream.Stream]) -> None:
+        """
+        Called when the streams of the tab change (added, removed or re-ordered).
+        :param streams: the streams present in the tab
+        """
+        self._streams_changed(streams)
+
+    def _streams_changed(self, streams: List[acqstream.Stream]) -> None:
+        """
+        Update the available views, and the display if needed.
+        Subclasses can extend it to track the streams.
+        :param streams: the streams present in the tab
+        """
+        available = self.get_available_views(streams)
+        if available == self._available:
+            return  # Typically, just a re-ordering of the streams
+
+        new_views = set(available) - set(self._available)
+        logging.debug("Available views changed to %s", [v.name.value for v in available])
+        self._available = available
+        if new_views:
+            # A view newly needed => make sure the user can see it
+            self._user_choice = None
+        self._apply()
+
+    def _get_auto_views(self) -> Optional[List[model.View]]:
+        """
+        To be overridden by subclasses to display automatically only some views.
+        :returns: the views to display (among the available ones), or None to
+            display all the available views.
+        """
+        return None
+
+    def _apply(self) -> None:
+        """
+        Update the displayed views and layout, according to the user choice, the
+        automatic layout, and the available views.
+        """
+        available = self._available
+        layout = model.VIEW_LAYOUT_DYNAMIC
+        focus = None
+        visible = available
+
+        choice = self._user_choice
+        if choice is not None and choice[0] == model.VIEW_LAYOUT_ONE and choice[1] not in available:
+            choice = self._user_choice = None  # The chosen view is gone => forget it
+
+        if choice is not None:
+            layout, focus = choice
+        else:
+            auto_views = self._get_auto_views()
+            if auto_views is not None:
+                visible = [v for v in available if v in auto_views] or available
+            # Only one view to display => single view layout, so that the button
+            # (pressed = multiple views) reflects what is displayed.
+            if len(visible) == 1:
+                layout = model.VIEW_LAYOUT_ONE
+                focus = visible[0]
+
+        if list(self._tab_data.visible_views.value) != visible:
+            self._tab_data.visible_views.value = visible
+        # Change the focus before the layout, to avoid briefly showing the previous view
+        if focus is not None:
+            self._tab_data.focussedView.value = focus
+        self._tab_data.viewLayout.value = layout
+        # In case the layout didn't change, ensure the button reflects the layout
+        self._on_view_layout(layout)
+
+    @call_in_wx_main
+    def _on_view_layout(self, layout: int) -> None:
+        """
+        Update the button state to reflect the layout.
+        :param layout: the new layout (VIEW_LAYOUT_*)
+        """
+        self._button.SetToggle(layout == model.VIEW_LAYOUT_DYNAMIC)
+
+    def _on_click(self, _: wx.CommandEvent) -> None:
+        """
+        Switch between the focused view alone and all the available views.
+        """
+        if self._tab_data.viewLayout.value == model.VIEW_LAYOUT_ONE:
+            self._user_choice = (model.VIEW_LAYOUT_DYNAMIC, None)
+        else:
+            # Show the focused view, if it's one of the views displayed. Otherwise,
+            # the last one displayed (typically, the view of the playing stream).
+            visible = self._tab_data.visible_views.value
+            view = self._tab_data.focussedView.value
+            if view not in visible and visible:
+                view = visible[-1]
+            self._user_choice = (model.VIEW_LAYOUT_ONE, view)
+        self._apply()
+
+    def _show_menu(self) -> ViewMenuPopup:
+        """
+        Open the menu listing "All views" and each available view.
+        :returns: the pop-up window displaying the menu
+        """
+        is_one = self._tab_data.viewLayout.value == model.VIEW_LAYOUT_ONE
+        visible = self._tab_data.visible_views.value
+        is_all = not is_one and set(visible) >= set(self._available)
+        fv = self._tab_data.focussedView.value
+
+        items = [ViewMenuItem(None, "All views", VIEW_KIND_ALL, checked=is_all)]
+        for v in self._available:
+            live = any(s.should_update.value for s in v.getStreams())
+            # Highlight the view(s) displayed (unless all are displayed)
+            checked = (v is fv) if is_one else (not is_all and v in visible)
+            items.append(ViewMenuItem(v, v.name.value, self._get_view_kind(v),
+                                      checked=checked, live=live))
+
+        popup = ViewMenuPopup(self._button, items, self._on_menu_select)
+        popup.show_next_to(self._button)
+        return popup
+
+    def _on_menu_select(self, view: Optional[model.View]) -> None:
+        """
+        Display the view selected in the menu.
+        :param view: the view to show alone, or None to show all the views
+        """
+        if view is None:
+            self._user_choice = (model.VIEW_LAYOUT_DYNAMIC, None)
+        elif view in self._available:
+            self._user_choice = (model.VIEW_LAYOUT_ONE, view)
+        else:
+            logging.info("View %s is not available anymore", view.name.value)
+            return
+        self._apply()
+
+
+class SparcViewLayoutController(ViewLayoutController):
+    """
+    View layout controller for the SPARC acquisition tab.
+
+    In addition to the generic behaviour, only the views of the playing stream
+    are displayed, together with the main (SEM) view:
+    * a stream displayed in another view (eg, AR, Spectrum, AR Spectrum...) => the
+      main view + the view of that stream. The main view is needed to see where
+      the e-beam is (eg, to move the spot).
+    * a stream displayed in the main view (eg, SEM, CL intensity, EBIC) => only
+      the main view.
+    When no stream is playing (eg, during acquisition), all the available views
+    are displayed.
+    The choice of the user is kept until the playing stream changes or stops.
+
+    A stream is considered playing as soon as the user requests it (.should_update),
+    without waiting for it to be actually active (.is_active), as preparing it may
+    take a long time (eg, moving the optical path).
+    """
+
+    def __init__(self, tab_data: model.MicroscopyGUIData, button: MenuToggleButton,
+                 get_view_kind: Callable[[model.View], str],
+                 main_view: model.View) -> None:
+        """
+        :param tab_data: the tab data, with the views already created
+        :param button: the button to control
+        :param get_view_kind: returns the type of a view (VIEW_KIND_*), which
+            defines its icon in the menu.
+        :param main_view: the SEM view, which is always available, and displayed
+            together with the view of the playing stream.
+        """
+        self._main_view = main_view
+        # Views to display together because of the playing stream, or None
+        self._paired_views: Optional[List[model.View]] = None
+        # Stream -> callback, to keep a (strong) reference to the should_update subscribers
+        self._play_subscribers: Dict[acqstream.Stream, Callable[[bool], None]] = {}
+        super().__init__(tab_data, button, get_view_kind, always_available=(main_view,))
+
+    def _streams_changed(self, streams: List[acqstream.Stream]) -> None:
+        """
+        Update the available views, and track which stream is playing.
+        :param streams: the streams present in the tab
+        """
+        # Subscribe to the new streams, and unsubscribe from the removed ones
+        for s in list(self._play_subscribers):
+            if s not in streams:
+                s.should_update.unsubscribe(self._play_subscribers.pop(s))
+        for s in streams:
+            if s not in self._play_subscribers:
+                def on_play(_: bool) -> None:
+                    self._on_stream_play()
+                self._play_subscribers[s] = on_play
+                s.should_update.subscribe(on_play)
+
+        super()._streams_changed(streams)
+        self._update_paired_views()
+
+    @call_in_wx_main
+    def _on_stream_play(self) -> None:
+        """
+        Called when a stream starts or stops playing.
+        Deferred, so that when a stream replaces another one, both changes are
+        handled at once (without briefly showing all the views).
+        """
+        self._update_paired_views()
+
+    def _get_playing_views(self) -> Optional[List[model.View]]:
+        """
+        :returns: the main view + the views of the playing stream, or just the main
+            view if the playing stream is displayed in the main view, or None if no
+            stream is playing.
+        """
+        # The first streams are the most recently played
+        playing = [s for s in self._tab_data.streams.value if s.should_update.value]
+
+        # A stream displayed in another view has priority, because the spot stream
+        # (displayed in the main view) plays together with such streams.
+        for s in playing:
+            views = [v for v in self._available
+                     if v is not self._main_view and isinstance(s, v.stream_classes)]
+            if views:
+                return [self._main_view] + views
+
+        if any(isinstance(s, self._main_view.stream_classes) for s in playing):
+            return [self._main_view]
+        return None
+
+    def _update_paired_views(self) -> None:
+        """
+        Update the display if the playing stream changed.
+        """
+        paired = self._get_playing_views()
+        if paired == self._paired_views:
+            return
+        logging.debug("Views paired with the playing stream: %s",
+                      [v.name.value for v in paired] if paired else None)
+        self._paired_views = paired
+        # The playing stream changed => the user should see it
+        self._user_choice = None
+        self._apply()
+
+    def _get_auto_views(self) -> Optional[List[model.View]]:
+        """
+        :returns: the main view + the view of the playing stream, or None (= all
+            the available views) if no such stream is playing.
+        """
+        return self._paired_views
 
 
 class ViewButtonController(object):
