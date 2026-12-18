@@ -25,7 +25,6 @@ from odemis.gui.comp.foldpanelbar import FoldPanelBar, FoldPanelItem
 from odemis.gui.comp.grid import ViewportGrid
 from odemis.gui.comp.stream_bar import StreamBar
 from odemis.gui.comp.text import SuggestTextCtrl, UnitFloatCtrl, UnitIntegerCtrl
-from odemis.gui.layout.util import widgets
 
 
 def _build_menu_bar() -> wx.MenuBar:

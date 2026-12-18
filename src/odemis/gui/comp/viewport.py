@@ -56,6 +56,7 @@ from odemis.gui.comp.overlay.ek import EKOverlay
 from odemis.gui.comp.overlay.mirror_arc import MirrorArcOverlay
 from odemis.gui.comp.overlay.sample_background import SampleBackgroundOverlay
 from odemis.gui.comp.overlay.stage_point_select import StagePointSelectOverlay
+from odemis.gui.comp.overlay.text_view import TextViewOverlay
 from odemis.gui.img import getBitmap
 from odemis.gui.model import (
     CHAMBER_UNKNOWN,
@@ -155,6 +156,10 @@ class ViewPort(wx.Panel):
         # This attribute can be used to track the (GridBag) sizer position of the viewport (if any)
         self.sizer_pos = None
 
+        # Overlay displaying the name of the view (cf show_view_name())
+        self._view_name_overlay = None
+        self._view_name_label = None
+
         # main widget
         self.canvas = self.canvas_class(self)
 
@@ -246,6 +251,36 @@ class ViewPort(wx.Panel):
     ################################################
     # Panel control
     ################################################
+
+    def show_view_name(self, show: bool = True):
+        """
+        Display (or hide) the name of the view in the top-left corner of the canvas.
+        Must be called after setView().
+        :param show: True to display the name, False to hide it.
+        """
+        if show:
+            if self._view is None:
+                raise ValueError("Cannot show the view name before the view is set")
+            if self._view_name_overlay is None:
+                self._view_name_overlay = TextViewOverlay(self.canvas)
+                self._view_name_label = self._view_name_overlay.add_label(
+                    "",
+                    pos=(8, 8),
+                    font_size=12,
+                    colour=hex_to_frgb(theme.text_primary),
+                    background=(0, 0, 0, 0.5),
+                )
+                self._view.name.subscribe(self._on_view_name, init=True)
+            self.canvas.add_view_overlay(self._view_name_overlay)
+        elif self._view_name_overlay is not None:
+            self.canvas.remove_view_overlay(self._view_name_overlay)
+        self.canvas.Refresh(eraseBackground=False)
+
+    @call_in_wx_main
+    def _on_view_name(self, name: str):
+        if self._view_name_label is not None:
+            self._view_name_label.text = name
+            self.canvas.Refresh(eraseBackground=False)
 
     def ShowLegend(self, show):
         """ Show or hide the merge slider """
@@ -883,6 +918,16 @@ class LiveViewport(MicroscopeViewport):
             self.canvas.abilities.add(CAN_FOCUS)
         else:
             self.canvas.abilities.discard(CAN_FOCUS)
+
+
+class SparcLiveViewport(LiveViewport):
+    """
+    LiveViewport for the SEM view of the SPARC acquisition tab. It additionally
+    allows to draw multiple ROIs, which are listed in the ROI manager.
+    """
+
+    canvas_class = miccanvas.SparcAcquisitionCanvas
+
 
 class FeatureOverviewViewport(MicroscopeViewport):
     """

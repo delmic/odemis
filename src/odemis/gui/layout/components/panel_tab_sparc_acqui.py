@@ -22,7 +22,7 @@ import wx
 
 import odemis.gui.layout as layout
 from odemis.gui import img
-from odemis.gui.comp.buttons import ImageButton, ViewButton
+from odemis.gui.comp.buttons import ImageButton
 from odemis.gui.comp.foldpanelbar import CaptionBar, FoldPanelBar
 from odemis.gui.comp.grid import ViewportGrid
 from odemis.gui.comp.stream_bar import StreamBar
@@ -30,11 +30,12 @@ from odemis.gui.comp.viewport import (
     AngularSpectrumViewport,
     ARAcquiViewport,
     ChronographViewport,
-    LiveViewport,
     PointSpectrumViewport,
+    SparcLiveViewport,
     TemporalSpectrumViewport,
 )
 from odemis.gui.cont.tools import ToolBar
+from odemis.gui.layout.components.panel_sparc2_roi_manager import PnlSparc2ROIManager
 from odemis.gui.layout.constants.strings import (
     DEFAULT_DESTINATION_FILE,
     LABEL_ACQUISITION,
@@ -47,7 +48,7 @@ from odemis.gui.layout.constants.strings import (
 from odemis.gui.layout.constants.themes import Theme
 from odemis.gui.layout.util.fonts import set_font
 from odemis.gui.layout.util.sizers import hbox, vbox
-from odemis.gui.layout.util.widgets import create_text_button
+from odemis.gui.layout.util.widgets import create_chevron_button, create_text_button
 
 
 class PnlTabSparcAcqui(wx.Panel):
@@ -67,7 +68,7 @@ class PnlTabSparcAcqui(wx.Panel):
         with hbox() as root_sizer:
             root_sizer.Add(self._build_view_controls(), flag=wx.EXPAND)
             root_sizer.Add(
-                self._build_viewport_grid(),
+                self._build_viewport_roi_manager_panel(),
                 proportion=1,
                 flag=wx.EXPAND,
             )
@@ -77,11 +78,12 @@ class PnlTabSparcAcqui(wx.Panel):
         self.Layout()
 
     def _build_view_controls(self) -> wx.Panel:
-        """Build the toolbar and viewport selector column.
+        """Build the left column: toolbar and log button.
+        The column is only as wide as its content.
 
         :returns: Left control column.
         """
-        self.pnl_left = wx.Panel(self, size=(200, -1))
+        self.pnl_left = wx.Panel(self)
         self.pnl_left.SetBackgroundColour(self._theme.background)
 
         with vbox() as outer_sizer:
@@ -92,79 +94,17 @@ class PnlTabSparcAcqui(wx.Panel):
             self.sparc_acq_toolbar = ToolBar(self.pnl_left, style=wx.VERTICAL)
             outer_sizer.Add(self.sparc_acq_toolbar, flag=wx.ALIGN_RIGHT)
 
-            # Middle spacer
+            # Bottom spacer
             outer_sizer.Add((0, 0), proportion=1, flag=wx.EXPAND)
 
-            # View selector (without toolbar)
-            outer_sizer.Add(
-                self._build_view_selector(self.pnl_left),
-                proportion=1,
-                flag=wx.BOTTOM | wx.EXPAND,
-                border=self._theme.spacing_standard,
-            )
             outer_sizer.Add(
                 self._build_log_button(self.pnl_left),
-                flag=wx.BOTTOM | wx.LEFT | wx.RIGHT,
+                flag=wx.BOTTOM | wx.ALIGN_CENTER_HORIZONTAL,
                 border=self._theme.spacing_standard,
             )
 
         self.pnl_left.SetSizer(outer_sizer)
         return self.pnl_left
-
-    def _build_view_selector(self, parent: wx.Window) -> wx.Sizer:
-        """Build the view selector labels and buttons.
-
-        :param parent: Parent window.
-        :returns: View selector sizer.
-        """
-        with vbox() as selector_sizer:
-            selector_specs = (
-                ("lbl_sparc_view_all", "btn_sparc_view_all", False, True),
-                ("lbl_sparc_view_tl", "btn_sparc_view_tl", True, True),
-                ("lbl_sparc_view_tr", "btn_sparc_view_tr", True, True),
-                ("lbl_sparc_view_bl", "btn_sparc_view_bl", True, True),
-                ("lbl_sparc_view_br", "btn_sparc_view_br", True, False),
-            )
-            for label_name, button_name, top_padding, bottom_border in selector_specs:
-                selector_sizer.Add(
-                    self._build_view_label(parent, label_name, top_padding=top_padding),
-                    flag=wx.RIGHT | wx.ALIGN_RIGHT,
-                    border=18,
-                )
-
-                button = self._view_button(parent)
-                setattr(self, button_name, button)
-                selector_sizer.Add(
-                    button,
-                    flag=(wx.BOTTOM if bottom_border else 0) | wx.ALIGN_RIGHT,
-                    border=6 if bottom_border else 0,
-                )
-
-        return selector_sizer
-
-    def _build_view_label(
-        self,
-        parent: wx.Window,
-        attribute: str,
-        top_padding: bool,
-    ) -> wx.Sizer:
-        """Build a vertical sizer containing one view selector label.
-
-        :param parent: Parent window.
-        :param attribute: Public attribute name for the label.
-        :param top_padding: Whether the label has top padding.
-        :returns: Label sizer.
-        """
-        with vbox() as label_sizer:
-            label = wx.StaticText(parent, label="view")
-            label.SetForegroundColour(self._theme.text_secondary)
-            setattr(self, attribute, label)
-            label_sizer.Add(
-                label,
-                flag=wx.BOTTOM | (wx.TOP if top_padding else 0),
-                border=2,
-            )
-        return label_sizer
 
     def _build_log_button(self, parent: wx.Window) -> ImageButton:
         """Build the log panel toggle button.
@@ -182,22 +122,144 @@ class PnlTabSparcAcqui(wx.Panel):
         self.btn_log.SetToolTip(TOOLTIP_OPEN_LOG_PANEL)
         return self.btn_log
 
-    def _view_button(self, parent: wx.Window) -> ViewButton:
-        """Create a default view selector button.
+    def _build_viewport_roi_manager_panel(self) -> wx.Panel:
+        """Build the viewport grid together with the ROI manager header and
+        its collapsible body.
+
+        :returns: Viewport and ROI manager host panel.
+        """
+        self.pnl_vp_grid_roi_manager = wx.Panel(self)
+        self.pnl_vp_grid_roi_manager.SetBackgroundColour(self._theme.background)
+
+        with vbox() as sizer:
+            sizer.Add(
+                self._build_viewport_grid(self.pnl_vp_grid_roi_manager),
+                proportion=1,
+                flag=wx.EXPAND,
+            )
+            sizer.Add(
+                self._build_roi_manager_housing(self.pnl_vp_grid_roi_manager),
+                flag=wx.EXPAND,
+            )
+
+            self.pnl_roi_manager = PnlSparc2ROIManager(
+                self.pnl_vp_grid_roi_manager, theme=self._theme
+            )
+            self.pnl_roi_manager.SetMinSize((-1, 350))
+            self.pnl_roi_manager.Hide()
+            sizer.Add(self.pnl_roi_manager, flag=wx.EXPAND)
+
+        self.pnl_vp_grid_roi_manager.SetSizer(sizer)
+        return self.pnl_vp_grid_roi_manager
+
+    def _build_roi_manager_housing(self, parent: wx.Window) -> wx.Panel:
+        """Build the padded row that holds the ROI manager header.
 
         :param parent: Parent window.
-        :returns: View selector button.
+        :returns: ROI manager housing panel.
         """
-        return ViewButton(parent, face_colour="def")
+        self.pnl_roi_manager_housing = wx.Panel(parent, size=(-1, 30))
+        self.pnl_roi_manager_housing.SetMinSize((-1, 30))
 
-    def _build_viewport_grid(self) -> ViewportGrid:
+        with hbox() as sizer:
+            self.pnl_roi_manager_left_padding = wx.Panel(self.pnl_roi_manager_housing)
+            sizer.Add(
+                self.pnl_roi_manager_left_padding,
+                proportion=1,
+                flag=wx.EXPAND,
+            )
+
+            sizer.Add(
+                self._build_roi_manager_header(self.pnl_roi_manager_housing),
+                proportion=1,
+                flag=wx.EXPAND,
+            )
+
+            self.pnl_roi_manager_right_padding = wx.Panel(self.pnl_roi_manager_housing)
+            sizer.Add(
+                self.pnl_roi_manager_right_padding,
+                proportion=1,
+                flag=wx.EXPAND,
+            )
+
+        self.pnl_roi_manager_housing.SetSizer(sizer)
+        return self.pnl_roi_manager_housing
+
+    def _build_roi_manager_header(self, parent: wx.Window) -> wx.Panel:
+        """Build the ROI manager header with its title and controls.
+
+        :param parent: Parent window.
+        :returns: ROI manager header panel.
+        """
+        self.pnl_roi_manager_header = wx.Panel(parent)
+        self.pnl_roi_manager_header.SetBackgroundColour(
+            self._theme.background
+        )
+
+        with hbox() as sizer:
+            sizer.AddStretchSpacer()
+
+            sizer.Add(
+                self._build_roi_manager_label(
+                    self.pnl_roi_manager_header
+                ),
+                proportion=1,
+                flag=wx.ALIGN_CENTER_VERTICAL,
+            )
+
+            sizer.AddStretchSpacer()
+
+            self.btn_pnl_roi_manager = create_chevron_button(
+                self.pnl_roi_manager_header,
+                "up",
+            )
+            sizer.Add(self.btn_pnl_roi_manager)
+
+            self.btn_detach_roi_manager = ImageButton(
+                self.pnl_roi_manager_header,
+                icon=img.getBitmap("icon/ico_eject.png"),
+                height=16,
+                face_colour="def",
+                style=wx.ALIGN_CENTRE,
+            )
+            sizer.Add(self.btn_detach_roi_manager)
+
+        self.pnl_roi_manager_header.SetSizer(sizer)
+        return self.pnl_roi_manager_header
+
+    def _build_roi_manager_label(self, parent: wx.Window) -> wx.Panel:
+        """Build the vertically centred "ROI MANAGER" title.
+
+        :param parent: Parent window.
+        :returns: Title panel.
+        """
+        panel = wx.Panel(parent, size=(-1, 30))
+        panel.SetMinSize((-1, 30))
+
+        with vbox() as sizer:
+            sizer.AddStretchSpacer()
+            self.lbl_roi_manager = wx.StaticText(
+                panel, label="ROI MANAGER", style=wx.ALIGN_CENTRE
+            )
+            self.lbl_roi_manager.SetForegroundColour(
+                self._theme.text_primary
+            )
+            set_font(self.lbl_roi_manager, self._theme.font_size_body)
+            sizer.Add(self.lbl_roi_manager)
+            sizer.AddStretchSpacer()
+
+        panel.SetSizer(sizer)
+        return panel
+
+    def _build_viewport_grid(self, parent: wx.Window) -> ViewportGrid:
         """Build the SPARC acquisition viewport grid.
 
+        :param parent: Parent window.
         :returns: Viewport grid hosting all acquisition viewports.
         """
-        self.pnl_sparc_grid = ViewportGrid(self)
+        self.pnl_sparc_grid = ViewportGrid(parent)
 
-        self.vp_sparc_tl = LiveViewport(self.pnl_sparc_grid)
+        self.vp_sparc_tl = SparcLiveViewport(self.pnl_sparc_grid)
         self.vp_sparc_tr = ARAcquiViewport(self.pnl_sparc_grid)
         self.vp_sparc_bl = PointSpectrumViewport(self.pnl_sparc_grid)
         self.vp_sparc_ts = TemporalSpectrumViewport(self.pnl_sparc_grid)

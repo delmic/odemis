@@ -35,6 +35,7 @@ import wx
 
 from odemis.gui import img, model
 from odemis.gui.comp.buttons import ImageButton, ImageToggleButton, darken_image
+from odemis.gui.comp.view_selector import MenuToggleButton
 from odemis.gui.layout import theme
 from odemis.gui.model import (
     TOOL_ACT_ZOOM_FIT,
@@ -76,6 +77,14 @@ class ActionTool(Tool):
 
 
 class ToggleTool(Tool):
+    pass
+
+
+class MenuToggleTool(ToggleTool):
+    """
+    Toggle button which can also open a menu (on long press or right-click).
+    The menu is enabled by setting the .menu_handler of the button.
+    """
     pass
 
 
@@ -212,7 +221,7 @@ TOOLS = {
             "Create polygon"
         ),
     model.TOOL_VIEW_LAYOUT:
-        ToggleTool(
+        MenuToggleTool(
             "btn_view_layout",
             "Set viewport grid layout"
         ),
@@ -300,7 +309,8 @@ class ToolBar(wx.Panel):
             self._add_toggle_tool(tooltype, tool_id, handler)
 
     def _add_toggle_tool(self, tooltype, tool_id, callback):
-        btn = self._add_button(tool_id, ImageToggleButton, tooltype.icon, tooltype.tooltip)
+        cls = MenuToggleButton if isinstance(tooltype, MenuToggleTool) else ImageToggleButton
+        btn = self._add_button(tool_id, cls, tooltype.icon, tooltype.tooltip)
         btn.Bind(wx.EVT_BUTTON, callback)
         self._buttons[tool_id] = btn
 

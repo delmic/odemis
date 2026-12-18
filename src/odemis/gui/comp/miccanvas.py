@@ -2043,3 +2043,94 @@ class FastEMMainCanvas(DblMicroscopeCanvas):
             )
             if shape_overlay.active.value:
                 logging.debug(f"Activated {shape_overlay.shape_cls.__name__} for scintillator {self.view.name.value}")
+
+
+class SparcAcquisitionCanvas(DblMicroscopeCanvas):
+    """
+    Canvas for the SEM view of the SPARC acquisition tab. In addition to the standard
+    DblMicroscopeCanvas overlays, it allows to draw and edit multiple rectangle shapes
+    (ROIs), which are listed in the ROI manager.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # List of overlays which handles creation, editing and removal of the ROI shapes
+        self.shapes_overlay = []
+        self.is_shape_tool_active = False
+
+    def setView(self, view, tab_data):
+        super().setView(view, tab_data)
+
+        # The shapes overlays are only needed if the tab supports the ROI manager
+        if not hasattr(tab_data, "shapes"):
+            return
+
+        if guimodel.TOOL_RECTANGLE in tab_data.tool.choices:
+            rectangles_overlay = ShapesOverlay(
+                cnvs=self,
+                shape_cls=RectangleOverlay,
+                tool=guimodel.TOOL_RECTANGLE,
+                shapes_va=tab_data.shapes,
+                shape_to_copy_va=tab_data.shape_to_copy,
+            )
+            self.add_world_overlay(rectangles_overlay)
+            self.shapes_overlay.append(rectangles_overlay)
+
+        if guimodel.TOOL_ROI in tab_data.tool.choices:
+            editing_overlay = ShapesOverlay(
+                cnvs=self,
+                shape_cls=EditableShape,
+                tool=guimodel.TOOL_ROI,
+                shapes_va=tab_data.shapes,
+                shape_to_copy_va=tab_data.shape_to_copy,
+                shape_creation_allowed=False,
+            )
+            self.add_world_overlay(editing_overlay)
+            self.shapes_overlay.append(editing_overlay)
+
+        if self.shapes_overlay:
+            tab_data.tool.subscribe(self._on_shape_tool, init=True)
+
+    def _on_destroy(self, evt):
+        if self._tab_data_model and self.shapes_overlay:
+            self._tab_data_model.tool.unsubscribe(self._on_shape_tool)
+        super()._on_destroy(evt)
+
+    @call_in_wx_main
+    def _on_shape_tool(self, tool_id):
+        """Activate the shapes overlay corresponding to the selected tool."""
+        self.is_shape_tool_active = tool_id in (guimodel.TOOL_RECTANGLE, guimodel.TOOL_ROI)
+        for shape_overlay in self.shapes_overlay:
+            shape_overlay.active.value = shape_overlay.tool == tool_id
+
+    def remove_shape(self, shape):
+        """
+        :param shape: (EditableShape) shape to be deleted
+        """
+        for overlay in self.shapes_overlay:
+            overlay.remove_shape(shape)
+        wx.CallAfter(self.request_drawing_update)
+
+    def on_dbl_click(self, evt):
+        # Don't move the stage on double click while editing the shapes,
+        # as selecting + moving a shape involves multiple clicks.
+        if self.is_shape_tool_active:
+            evt.Skip()
+        else:
+            super().on_dbl_click(evt)
+
+    def on_left_down(self, evt):
+        """
+        Start a dragging procedure, unless a shape tool is selected.
+
+        If a shape tool is selected it is still possible to drag the canvas by additionally
+        pressing Ctrl. Both canvas dragging and shape creation make use of left click and
+        motion, therefore additional Ctrl key check is used to aid both functionalities.
+        The left up and motion events don't need to be adapted, as they only drag the
+        canvas if the dragging was started here.
+        """
+        if self.is_shape_tool_active and not evt.ControlDown():
+            # Standard left mouse button down processing without dragging
+            canvas.BitmapCanvas.on_left_down(self, evt)
+        else:
+            super().on_left_down(evt)
