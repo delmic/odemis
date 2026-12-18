@@ -323,7 +323,8 @@ class SEM(model.HwComponent):
         # purposes. For now we expect scanner <-> detector<number> (could be multiple) for SEM and
         # fib-scanner <-> fib-detector for FIB.
         if "scanner" in children:
-            scanner = Scanner(parent=self, daemon=daemon, device_type=DeviceType.ELECTRON, **children["scanner"])
+            has_detector = any(irole.startswith("detector") for irole in children)
+            scanner = Scanner(parent=self, daemon=daemon, device_type=DeviceType.ELECTRON, has_detector=has_detector, **children["scanner"])
             self._scanners["scanner"] = scanner
 
             for irole, ckwargs in children.items():
@@ -332,7 +333,8 @@ class SEM(model.HwComponent):
                     self._detectors[irole] = detector
 
         if "fib-scanner" in children:
-            scanner = Scanner(parent=self, daemon=daemon, device_type=DeviceType.ION, **children["fib-scanner"])
+            has_detector = any(irole == "fib-detector" for irole in children)
+            scanner = Scanner(parent=self, daemon=daemon, device_type=DeviceType.ION, has_detector=has_detector, **children["fib-scanner"])
             self._scanners["fib-scanner"] = scanner
 
             if "fib-detector" in children:
@@ -722,6 +724,7 @@ class Scanner(model.Emitter):
         role,
         parent,
         fov_range,
+        has_detector=False,
         device_type=DeviceType.ELECTRON,
         current_range=PROBE_CURRENT_RANGE,
         **kwargs
@@ -794,45 +797,55 @@ class Scanner(model.Emitter):
         # of _shift_lock, so a late notification of an older shift could overwrite a newer one.
         self.updateMetadata({model.MD_BEAM_SHIFT: shift})
 
-        # (.resolution), .translation, .rotation, and .scaling are used to
-        # define the conversion from coordinates to a region of interest.
+        if has_detector:
+            # (.resolution), .translation, .rotation, and .scaling are used to
+            # define the conversion from coordinates to a region of interest.
+            # They are only useful if there is a detector, otherwise the scanner is only used to
+            # control the beam column. Same thing for .dwellTime.
 
-        # (float, float) in px => moves center of acquisition by this amount
-        # independent of scale and rotation.
-        tran_rng = [(-self._shape[0] / 2, -self._shape[1] / 2),
-                    (self._shape[0] / 2, self._shape[1] / 2)]
-        self.translation = model.TupleContinuous((0, 0), tran_rng,
-                                              cls=(int, float), unit="",
-                                              setter=self._setTranslation)
+            # (float, float) in px => moves center of acquisition by this amount
+            # independent of scale and rotation.
+            tran_rng = [(-self._shape[0] / 2, -self._shape[1] / 2),
+                        (self._shape[0] / 2, self._shape[1] / 2)]
+            self.translation = model.TupleContinuous((0, 0), tran_rng,
+                                                  cls=(int, float), unit="",
+                                                  setter=self._setTranslation)
 
-        # .resolution is the number of pixels actually scanned. If it's less than
-        # the whole possible area, it's centered.
-        resolution = (self._shape[0] // 16, self._shape[1] // 16)
-        self.resolution = model.ResolutionVA(resolution, [(1, 1), self._shape], setter=self._setResolution)
-        self._resolution = resolution
+            # .resolution is the number of pixels actually scanned. If it's less than
+            # the whole possible area, it's centered.
+            resolution = (self._shape[0] // 16, self._shape[1] // 16)
+            self.resolution = model.ResolutionVA(resolution, [(1, 1), self._shape], setter=self._setResolution)
+            self._resolution = resolution
 
-        # (float, float) as a ratio => how big is a pixel, compared to pixelSize
-        # it basically works the same as binning, but can be float
-        # (Default to scan the whole area)
-        self._scale = (self._shape[0] / resolution[0], self._shape[1] / resolution[1])
-        self.scale = model.TupleContinuous(self._scale, [(1, 1), self._shape],
-                                           cls=(int, float),
-                                           unit="", setter=self._setScale)
-        self.scale.subscribe(self._onScale, init=True)  # to update metadata
+            # (float, float) as a ratio => how big is a pixel, compared to pixelSize
+            # it basically works the same as binning, but can be float
+            # (Default to scan the whole area)
+            self._scale = (self._shape[0] / resolution[0], self._shape[1] / resolution[1])
+            self.scale = model.TupleContinuous(self._scale, [(1, 1), self._shape],
+                                               cls=(int, float),
+                                               unit="", setter=self._setScale)
+            self.scale.subscribe(self._onScale, init=True)  # to update metadata
 
-        rotation = math.radians(self._device_handler.GetImageRot())
-        self.rotation = model.FloatContinuous(rotation, (0, 2 * math.pi), unit="rad", setter=self._setRotation)
-        self.rotation.subscribe(self._onRotation, init=True)
-        self.dwell_time_lookup = self.get_dwell_time_lookup()
-        dwell_time_index = self._device_handler.ScGetSpeed()
-        dwell_time = self.dwell_time_lookup[dwell_time_index]
-        min_dwell_time = min(self.dwell_time_lookup.values())
-        max_dwell_time = max(self.dwell_time_lookup.values())
-        self.dwellTime = model.FloatContinuous(dwell_time, (min_dwell_time, max_dwell_time), unit="s",
-                                               setter=self._setDwellTime)
-        self.dwellTime.subscribe(self._onDwellTime, init=True)
+            rotation = math.radians(self._device_handler.GetImageRot())
+            self.rotation = model.FloatContinuous(rotation, (0, 2 * math.pi), unit="rad", setter=self._setRotation)
+            self.rotation.subscribe(self._onRotation, init=True)
+
+            # Dwell time
+            self.dwell_time_lookup = self.get_dwell_time_lookup()
+            dwell_time_index = self._device_handler.ScGetSpeed()
+            min_dwell_time = min(self.dwell_time_lookup.values())
+            max_dwell_time = max(self.dwell_time_lookup.values())
+            try:
+                dwell_time = self.dwell_time_lookup[dwell_time_index]
+            except KeyError:
+                logging.warning("Could not read dwell time index %s; using min value: %s",
+                                dwell_time_index, min_dwell_time)
+                dwell_time = min_dwell_time
+            self.dwellTime = model.FloatContinuous(dwell_time, (min_dwell_time, max_dwell_time), unit="s",
+                                                   setter=self._setDwellTime)
+            self.dwellTime.subscribe(self._onDwellTime, init=True)
+
         volt = self._device_handler.HVGetVoltage()
-
         if self._device_handler.device_type == DeviceType.ELECTRON:
             # Range is according to min and max voltages accepted by Tescan API
             volt_range = self.GetVoltagesRange()
@@ -903,8 +916,8 @@ class Scanner(model.Emitter):
                 logging.warning(f"No SEM shutter found: {e}")
             except Exception as e:
                 logging.exception(f"Unexpected error during shutter initialization: {e}")
-        if self._device_handler.device_type == DeviceType.ION:
-            # NOTE: workaround for check in SecomStateController (which is a generic controller, contrary to it's name)
+        elif self._device_handler.device_type == DeviceType.ION:
+            # It's not possible to control the FIB blanker, but report that it's automatic.
             self.blanker = model.VAEnumerated(None, choices={None})
 
         # To select "external" scan, which is used to control the scan via the
@@ -925,12 +938,14 @@ class Scanner(model.Emitter):
         # First obtain the string with the dwell times. Example of such a string is:
         # 'speed.1.dwell=0.1\nspeed.2.dwell=0.32\nspeed.3.dwell=1\nspeed.4.dwell=3.2\nspeed.5.dwell=10\n'
         dwell_times = self._device_handler.ScEnumSpeeds()
-        dwell_times = re.findall(r"speed.([0-9]+).dwell=([0-9]+[.]?[0-9]?)", dwell_times)
+        logging.debug("Dwell times string from device: %s", dwell_times)
+        dwell_times = re.findall(r"speed\.([0-9]+)\.dwell=([0-9]+(?:\.[0-9]+)?)", dwell_times)
         dwell_times_dict = {}
         for dwell_times in dwell_times:
             index, speed = dwell_times
             # Speed seems in µs, so convert to seconds
             dwell_times_dict[int(index)] = float(speed) * 1e-6
+        logging.debug("Dwell times lookup: %s", dwell_times_dict)
         return dwell_times_dict
 
     def get_beam_presets(self) -> List[str]:
@@ -1329,6 +1344,8 @@ class Scanner(model.Emitter):
         self.pixelSize.notify(pxs)
 
         # If scaled up, the pixels are bigger
+        if not hasattr(self, "scale"):  # No detector => no scale and no image metadata
+            return
         pxs_scaled = (pxs[0] * self.scale.value[0], pxs[1] * self.scale.value[1])
         self.updateMetadata({model.MD_PIXEL_SIZE: pxs_scaled})
 
@@ -1432,19 +1449,25 @@ class Scanner(model.Emitter):
                         self.accelVoltage._value = new_volt
                         self.accelVoltage.notify(new_volt)
 
-                    prev_dt = self.dwellTime._value
-                    prev_idx = min(self.dwell_time_lookup, key=lambda k: abs(self.dwell_time_lookup[k] - prev_dt))
-                    new_dt_idx = self._device_handler.ScGetSpeed()
-                    if prev_idx != new_dt_idx:
-                        new_dt = self.dwell_time_lookup[new_dt_idx]
-                        self.dwellTime._value = new_dt
-                        self.dwellTime.notify(new_dt)
+                    if hasattr(self, "dwellTime"):
+                        prev_dt = self.dwellTime._value
+                        prev_idx = min(self.dwell_time_lookup, key=lambda k: abs(self.dwell_time_lookup[k] - prev_dt))
+                        new_dt_idx = self._device_handler.ScGetSpeed()
+                        if prev_idx != new_dt_idx:
+                            try:
+                                new_dt = self.dwell_time_lookup[new_dt_idx]
+                            except KeyError:
+                                logging.warning("Could not read dwell time index %s; keeping previous value %s s", new_dt_idx, prev_dt)
+                            else:
+                                self.dwellTime._value = new_dt
+                                self.dwellTime.notify(new_dt)
 
-                    prev_rotation = self.rotation._value
-                    new_rotation = math.radians(self._device_handler.GetImageRot()) % (2 * math.pi)
-                    if prev_rotation != new_rotation:
-                        self.rotation._value = new_rotation
-                        self.rotation.notify(new_rotation)
+                    if hasattr(self, "rotation"):
+                        prev_rotation = self.rotation._value
+                        new_rotation = math.radians(self._device_handler.GetImageRot()) % (2 * math.pi)
+                        if prev_rotation != new_rotation:
+                            self.rotation._value = new_rotation
+                            self.rotation.notify(new_rotation)
 
                     if self._device_handler.device_type == DeviceType.ELECTRON:
                         # if blanker is in auto, don't change its value
@@ -1481,7 +1504,7 @@ class Scanner(model.Emitter):
                                     self.shutter._value = new_shutter
                                     self.shutter.notify(new_shutter)
 
-                    if self._device_handler.device_type == DeviceType.ION:
+                    elif self._device_handler.device_type == DeviceType.ION:
                         self._update_beam_preset()
 
                     new_ext = bool(self._device_handler.ScGetExternal())
