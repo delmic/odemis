@@ -261,7 +261,7 @@ class SecomStateController(object):
         ebeam = self._main_data.ebeam
         if (ebeam and model.hasVA(ebeam, "external") and
             not model.hasVA(ebeam, "blanker") and
-            True in ebeam.external.choices
+            None in getattr(ebeam.external, "choices", ())
            ):
             # We need to force external to True (to force ebeam parking)
             # whenever a stream is playing or we are in acquisition mode
