@@ -4,7 +4,7 @@
 
 :created: 2 Feb 2012
 :author: Éric Piel, Rinze de Laat
-:copyright: © 2012-2017 Delmic
+:copyright: © 2012-2026 Delmic
 
 ..license::
     This file is part of Odemis.
@@ -135,6 +135,7 @@ Graphical data is drawn using the following sequence of method calls:
 import logging
 import os
 from abc import abstractmethod
+from collections.abc import Sequence
 
 import cairo
 import wx
@@ -2098,8 +2099,15 @@ class PlotCanvas(BufferedCanvas):
         ctx.close_path()
         ctx.fill()
 
-    def _line_plot(self, ctx, data, range_x, range_y):
-        """ Do a line plot of the current `_data` """
+    def _line_plot(self, ctx: cairo.Context, data: Sequence[tuple[float, float]],
+                   range_x: tuple[float, float], range_y: tuple[float, float]) -> None:
+        """Draw connected samples, filling only when a closure mode is selected.
+
+        :param ctx: Drawing context for the trace.
+        :param data: Ordered sample coordinates.
+        :param range_x: Displayed horizontal range.
+        :param range_y: Displayed vertical range.
+        """
 
         ctx.move_to(*self.val_to_pos(data[0], range_x, range_y))
 
@@ -2111,6 +2119,12 @@ class PlotCanvas(BufferedCanvas):
             # logging.debug("drawing to %s", (x, y))
             line_to(x, y)
 
+        ctx.set_line_width(self.line_width)
+        if self.plot_closed == PLOT_CLOSE_NOT:
+            ctx.set_source_rgb(*self.line_colour)
+            ctx.stroke()
+            return
+
         if self.plot_closed == PLOT_CLOSE_BOTTOM:
             x, y = value_to_position((range_x[1], 0), range_x, range_y)
             ctx.line_to(x, y)
@@ -2119,7 +2133,6 @@ class PlotCanvas(BufferedCanvas):
         else:
             ctx.close_path()
 
-        ctx.set_line_width(self.line_width)
         ctx.set_source_rgb(*self.fill_colour)
         ctx.fill()
 

@@ -2,7 +2,7 @@
 """
 :created: 2012-10-01
 :author: Rinze de Laat
-:copyright: © 2012-2015 Rinze de Laat and Éric Piel, Delmic
+:copyright: © 2012-2026 Rinze de Laat and Éric Piel, Delmic
 
 This file is part of Odemis.
 
@@ -184,10 +184,10 @@ class ViewPortController(object):
         if visible_views and self._data_model.focussedView.value not in visible_views:
             self._data_model.focussedView.value = visible_views[0]
 
-    def _on_focussed_view(self, view):
-        """
-        Called when the focussed view changes.
-        :param view: (MicroscopeView) The newly focussed view
+    def _on_focussed_view(self, view: model.MicroscopeView | None) -> None:
+        """Focus a viewport without moving docked views into the main grid.
+
+        :param view: Newly focused view, or None to clear focus.
         """
         if view is None:
             for vp in self._viewports:
@@ -199,7 +199,7 @@ class ViewPortController(object):
         viewport = self.views_to_viewports([view])[0]
         viewport.canvas.Bind(EVT_KNOB_PRESS, self._on_knob_press)
 
-        if self._data_model.viewLayout.value == model.VIEW_LAYOUT_ONE:
+        if self._data_model.viewLayout.value == model.VIEW_LAYOUT_ONE and viewport.Parent is self._grid_panel:
             self._grid_panel.set_visible_viewports([viewport])
             # Enable/disable ZOOM_FIT tool according to view ability
             if self._toolbar:
@@ -229,17 +229,17 @@ class ViewPortController(object):
                 except IndexError:
                     self._data_model.focussedView.value = grid_vis[0].view
 
-    def _on_view_layout(self, layout):
-        """ Called when the view layout of the GUI must be changed
+    def _on_view_layout(self, layout: int) -> None:
+        """Change the layout of the main grid while leaving docked views in place.
 
-        This method only manipulates ViewPort, since the only thing it needs to
-        change is the visibility of ViewPorts.
-
+        :param layout: Requested main grid layout.
         """
 
         if layout == model.VIEW_LAYOUT_ONE:
             logging.debug("Displaying single viewport")
             focused_viewport = self.views_to_viewports([self._data_model.focussedView.value])
+            if focused_viewport[0].Parent is not self._grid_panel:
+                focused_viewport = self._grid_panel.visible_viewports[:1]
             self._grid_panel.set_visible_viewports(focused_viewport)
 
         elif layout == model.VIEW_LAYOUT_22:

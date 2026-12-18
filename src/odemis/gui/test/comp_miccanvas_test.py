@@ -2,7 +2,7 @@
 
 """
 :author: Rinze de Laat
-:copyright: © 2013 Rinze de Laat, Delmic
+:copyright: © 2013-2026 Rinze de Laat, Delmic
 
 .. license::
 
@@ -32,6 +32,7 @@ import unittest
 import math
 import logging
 
+import cairo
 import wx
 import time
 
@@ -171,8 +172,39 @@ def gen_test_data():
 
 
 class PlotCanvasTestCase(test.GuiTestCase):
+    """Verify plot canvas rendering and interaction."""
 
     frame_class = test.test_gui.CanvasTestFrame
+
+    def _render_line_plot(self, closure: int) -> numpy.ndarray:
+        """Render a peaked trace to pixels with the real plot canvas and Cairo.
+
+        :param closure: Line closure mode to render.
+        :returns: Pixel values including alpha for the rendered trace.
+        """
+        cnvs = miccanvas.BarPlotCanvas(self.panel, size=(200, 200))
+        self.addCleanup(cnvs.Destroy)
+        cnvs.SetForegroundColour(wx.WHITE)
+        cnvs.set_closure(closure)
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 200, 200)
+        cnvs._line_plot(cairo.Context(surface), [(0, 0.25), (1, 0.75), (2, 0.25)], (0, 2), (0, 1))
+        surface.flush()
+        return numpy.frombuffer(surface.get_data(), dtype=numpy.uint8).reshape(200, 200, 4).copy()
+
+    def test_open_line_plot_has_no_fill_or_closing_segment(self):
+        """Draw connected samples without filling or joining the end to the start."""
+        pixels = self._render_line_plot(canvas.PLOT_CLOSE_NOT)
+        self.assertTrue(pixels[100, 50].any())
+        self.assertFalse(pixels[100, 100].any())
+        self.assertFalse(pixels[150, 100].any())
+
+    def test_closed_line_plots_remain_filled(self):
+        """Preserve the existing straight and baseline closure modes."""
+        for closure in (canvas.PLOT_CLOSE_STRAIGHT, canvas.PLOT_CLOSE_BOTTOM):
+            with self.subTest(closure=closure):
+                pixels = self._render_line_plot(closure)
+                self.assertTrue(pixels[100, 100].any())
+                self.assertEqual(pixels[175, 100].any(), closure == canvas.PLOT_CLOSE_BOTTOM)
 
     def _generate_sine_list(self, period, amp=1):
 

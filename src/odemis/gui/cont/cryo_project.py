@@ -272,6 +272,7 @@ def serialize_project_data(main_data: "CryoMainGUIData") -> Dict:
             'posture_positions': feature.posture_positions,
             "milling_tasks": {k: v.to_dict() for k, v in feature.milling_tasks.items()},
             'milling_alignment_area': feature.milling_alignment_area.value,
+            'fm_monitoring_roi': feature.fm_monitoring_roi.value,
             'system_state': feature.system_state,
             'correlation_data': feature.correlation_data.to_dict() if feature.correlation_data  else {},
             'superz_stream_name': feature.superz_stream_name,

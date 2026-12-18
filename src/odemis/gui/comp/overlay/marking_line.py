@@ -3,7 +3,7 @@
 """
 :created: 2014-01-25
 :author: Rinze de Laat
-:copyright: © 2014 Rinze de Laat, Delmic
+:copyright: © 2014-2026 Rinze de Laat, Delmic
 
 This file is part of Odemis.
 
@@ -23,6 +23,7 @@ This file is part of Odemis.
 
 import cairo
 import math
+from collections.abc import Callable
 from odemis.gui.util.conversion import change_brightness
 import wx
 
@@ -38,6 +39,7 @@ class MarkingLineOverlay(base.ViewOverlay, base.DragMixin):
     """ Draw a vertical line at the given view position
 
     Provides a .val VA indicating the selected position by the user (using mouse).
+    The optional x_label_formatter and y_label_formatter customize displayed values.
     """
 
     HORIZONTAL = 1
@@ -57,6 +59,8 @@ class MarkingLineOverlay(base.ViewOverlay, base.DragMixin):
         self.label = None
         self.colour = conversion.hex_to_frgba(colour)
         self.map_y_from_x = map_y_from_x
+        self.x_label_formatter: Callable[[float], str] | None = None
+        self.y_label_formatter: Callable[[float], str] | None = None
 
         # highlighted position (in the data format, but not necessarily part of the data)
         self.val = model.VigilantAttribute(None)  # tuple (X, Y) or None
@@ -134,7 +138,11 @@ class MarkingLineOverlay(base.ViewOverlay, base.DragMixin):
 
         self.val.value = val
 
-    def draw(self, ctx):
+    def draw(self, ctx: cairo.Context) -> None:
+        """Draw the selected values with optional custom label formatters.
+
+        :param ctx: Drawing context for the marker and its labels.
+        """
         val = self.val.value
         if val is not None and self.cnvs.range_x is not None and self.cnvs.range_y is not None:
             if self.map_y_from_x:
@@ -159,8 +167,14 @@ class MarkingLineOverlay(base.ViewOverlay, base.DragMixin):
 
             sig_x = sig_digits(val[0])
             sig_y = sig_digits(val[1])
-            self.x_label = units.readable_str(val[0], self.cnvs.unit_x, sig_x)
-            self.y_label = units.readable_str(val[1], self.cnvs.unit_y, sig_y)
+            if self.x_label_formatter:
+                self.x_label = self.x_label_formatter(val[0])
+            else:
+                self.x_label = units.readable_str(val[0], self.cnvs.unit_x, sig_x)
+            if self.y_label_formatter:
+                self.y_label = self.y_label_formatter(val[1])
+            else:
+                self.y_label = units.readable_str(val[1], self.cnvs.unit_y, sig_y)
 
             ctx.set_line_width(self.line_width)
             ctx.set_dash([3])

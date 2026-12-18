@@ -2,9 +2,9 @@
 """
 Created on 19 Jun 2014
 
-@author: Éric Piel
+@author: Éric Piel, Kimon Tsitsikas
 
-Copyright © 2014-2022 Éric Piel, Kimon Tsitsikas, Delmic
+Copyright © 2014-2026 Éric Piel, Kimon Tsitsikas, Delmic
 
 This file is part of Odemis.
 
@@ -26,6 +26,7 @@ import queue
 import threading
 import time
 from builtins import str
+from typing import Any
 
 import numpy
 from PIL import Image, ImageDraw, ImageFont
@@ -47,14 +48,20 @@ class Camera(model.DigitalCamera):
     given at initialisation.
     '''
 
-    def __init__(self, name, role, image, dependencies=None, daemon=None, max_res=None, **kwargs):
-        """
-        dependencies (dict string->Component): If "focus" is passed, and it's an
-            actuator with a z axis, the image will be blurred based on the
-            position, to simulate a focus axis.
-        image (str or None): path to a file to use as fake image (relative to the directory of this class)
-        max_res (tuple of (int, int) or None): maximum resolution to clip simulated image, if None whole image shape
-            will be used. The simulated image will be a part of the original image based on the MD_POS metadata.
+    def __init__(self, name: str, role: str, image: str, dependencies: dict | None = None,
+                 daemon: Any = None, max_res: tuple[int, int] | None = None,
+                 intensity_period: float = 0, intensity_amplitude: float = 0.4, **kwargs: Any) -> None:
+        """Create a camera that streams a source image with simulated hardware effects.
+
+        :param name: Component name.
+        :param role: Component role.
+        :param image: Source image path, relative to this module unless absolute.
+        :param dependencies: Optional focus, mirror, or spectrograph components to simulate.
+        :param daemon: Optional component daemon.
+        :param max_res: Maximum sensor resolution, or None to use the whole image.
+        :param intensity_period: Period of the central fluorescence intensity variation, or zero to disable it.
+        :param intensity_amplitude: Relative amplitude of the central intensity variation.
+        :param kwargs: Additional camera component options.
         """
         # TODO: support transpose? If not, warn that it's not accepted
         # fake image setup
@@ -127,6 +134,9 @@ class Camera(model.DigitalCamera):
 
         self._orig_exp = self._img.metadata.get(model.MD_EXP_TIME, 0.1)  # s
         self.exposureTime = model.FloatContinuous(self._orig_exp, range=(1e-3, max(10, self._orig_exp * 2)), unit="s")
+        self.intensityPeriod = model.FloatContinuous(intensity_period, range=(0, 3600), unit="s")
+        self.intensityAmplitude = model.FloatContinuous(intensity_amplitude, range=(0, 1))
+        self._intensity_started = time.monotonic()
 
         # Some code care about the readout rate to know how long an acquisition will take
         self.readoutRate = model.FloatVA(1e9, unit="Hz", readonly=True)
@@ -452,6 +462,8 @@ class Camera(model.DigitalCamera):
         exp = self.exposureTime.value
         orig_dtype = sim_img.dtype
         sim_img = sim_img * float(exp / self._orig_exp)  # forces to a float dtype, so that it doesn't overflow
+        if self.intensityPeriod.value > 0:
+            sim_img = self._modulate_intensity(sim_img, time.monotonic() - self._intensity_started)
         # Revert to original type, with data clipped
         if orig_dtype.kind in "iu":
             idtype = numpy.iinfo(orig_dtype)
@@ -470,6 +482,21 @@ class Camera(model.DigitalCamera):
         sim_img += numpy.minimum(dt_info.max - sim_img, noise)
 
         return sim_img
+
+    def _modulate_intensity(self, image: model.DataArray, elapsed: float) -> model.DataArray:
+        """Vary the central region while leaving a stable surrounding reference.
+
+        :param image: Floating-point camera image before clipping and noise.
+        :param elapsed: Elapsed simulation time in seconds.
+        :returns: Image with a modulated central region, or unchanged when disabled.
+        """
+        period = self.intensityPeriod.value
+        if period == 0:
+            return image
+        factor = 1 + self.intensityAmplitude.value * math.sin(2 * math.pi * elapsed / period)
+        height, width = image.shape[:2]
+        image[height // 4:3 * height // 4, width // 4:3 * width // 4] *= factor
+        return image
 
     def _state_error_run(self):
         '''

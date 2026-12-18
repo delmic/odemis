@@ -4,7 +4,7 @@ Created on 25 Jun 2014
 
 @author: Rinze de Laat
 
-Copyright © 2013-2015 Rinze de Laat, Éric Piel, Delmic
+Copyright © 2013-2026 Rinze de Laat, Éric Piel, Delmic
 
 This file is part of Odemis.
 
@@ -31,6 +31,7 @@ from ._live import *
 from ._static import *
 from ._sync import *
 from ._projection import *
+from ._fluo_monitor import FluoMonitoringStream, ROIIntensityStream
 
 from abc import ABC
 

@@ -5,7 +5,7 @@ Created on 20 Jun 2014
 
 @author: Éric Piel
 
-Copyright © 2014 Éric Piel, Delmic
+Copyright © 2014-2026 Éric Piel, Delmic
 
 This file is part of Odemis.
 
@@ -129,6 +129,16 @@ class TestSimCam(unittest.TestCase):
         self.assertEqual(im.shape, self.imshp)
         self.assertGreaterEqual(duration, exposure, "Error execution took %f s, less than exposure time %f." % (duration, exposure))
         self.assertIn(model.MD_EXP_TIME, im.metadata)
+
+    def test_local_intensity_modulation(self):
+        """Change the central signal without changing exposure or its surroundings."""
+        self.camera.intensityPeriod.value = 20
+        try:
+            data = self.camera._modulate_intensity(numpy.full((8, 8), 100.0), 5)
+            numpy.testing.assert_allclose(data[2:6, 2:6], 140)
+            numpy.testing.assert_allclose(data[:2], 100)
+        finally:
+            self.camera.intensityPeriod.value = 0
 
     def test_metadata(self):
         im = self.camera.data.get()

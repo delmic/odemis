@@ -2,7 +2,7 @@
 
 """
 :author: Rinze de Laat
-:copyright: © 2013 Rinze de Laat, Delmic
+:copyright: © 2013-2026 Rinze de Laat, Delmic
 
 .. license::
 
@@ -22,7 +22,7 @@
 
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 import cairo
 import logging
 import numpy
@@ -323,6 +323,7 @@ class AxisLegend(wx.Panel):
 
     Properties:
     .unit (str): Unit displayed
+    .label_formatter: Optional callback to format tick values, such as clock times.
     .range (list of floats of len >= 2): the range of the scale.
        When horizontal, going from left to right.
        When vertical, going from bottom to top.
@@ -354,6 +355,7 @@ class AxisLegend(wx.Panel):
         self._max_tick_width = 32  # Largest pixel width of any label in use
         self._tick_spacing = 50
         self._unit = None
+        self.label_formatter: Callable[[float], str] | None = None
         self._lo_ellipsis = False
         self._hi_ellipsis = False
         self._lock_va = None
@@ -487,7 +489,11 @@ class AxisLegend(wx.Panel):
         if self:
             wx.Panel.Refresh(self)
 
-    def on_paint(self, _):
+    def on_paint(self, _: wx.PaintEvent) -> None:
+        """Draw axis divisions with numeric labels or a custom value formatter.
+
+        :param _: Legend repaint event.
+        """
         if self._value_range is None:
             return
 
@@ -523,7 +529,7 @@ class AxisLegend(wx.Panel):
             prev_lpos = 0
 
         for i, (pos, val) in enumerate(self._tick_list):
-            label = units.readable_str(val, self.unit, sig)
+            label = self.label_formatter(val) if self.label_formatter else units.readable_str(val, self.unit, sig)
 
             if i == 0 and self._lo_ellipsis:
                 label = "…"

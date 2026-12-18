@@ -26,10 +26,13 @@ import odemis.gui.layout as layout
 from odemis.gui import img
 from odemis.gui.comp.buttons import (
     ImageButton,
+    TabButton,
     ViewButton,
 )
+from odemis.gui.comp.fm_monitor import INTENSITY_UNIT_TOOLTIP, FMIntensityViewport, FMViewport
 from odemis.gui.comp.foldpanelbar import FoldPanelBar
 from odemis.gui.comp.grid import ViewportGrid
+from odemis.gui.comp.slider import UnitFloatSlider
 from odemis.gui.comp.stream_bar import StreamBar
 from odemis.gui.comp.text import UnitFloatCtrl
 from odemis.gui.comp.viewport import FeatureOverviewViewport, LiveViewport
@@ -88,7 +91,7 @@ class PnlTabFibsem(wx.Panel):
                 flag=wx.EXPAND,
             )
             root_sizer.Add(
-                self._build_viewport_grid(),
+                self._build_imaging_area(),
                 proportion=1,
                 flag=wx.EXPAND,
             )
@@ -96,6 +99,9 @@ class PnlTabFibsem(wx.Panel):
                 self._build_settings_column(),
                 flag=wx.EXPAND,
             )
+
+        for viewport in (self.vp_secom_tl, self.vp_secom_tr, self.vp_secom_br, self.vp_fm):
+            viewport.canvas.fit_view_on_image_resize = True
 
         self.SetSizer(root_sizer)
         self.Layout()
@@ -176,12 +182,68 @@ class PnlTabFibsem(wx.Panel):
         panel.SetSizer(outer_sizer)
         return panel
 
-    def _build_viewport_grid(self) -> ViewportGrid:
-        """Build the four FIBSEM viewports.
+    def _build_imaging_area(self) -> wx.Panel:
+        """Build the four quadrants above a resizable fluorescence panel.
 
+        :returns: Imaging area with an optional bottom monitoring panel.
+        """
+        panel = wx.Panel(self)
+        panel.SetBackgroundColour(self._theme.background)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        self.split_fm = wx.SplitterWindow(panel, style=wx.SP_LIVE_UPDATE | wx.SP_3DSASH)
+        self.split_fm.SetMinimumPaneSize(140)
+        self.split_fm.SetSashGravity(1)
+        self._fm_panel_height: int | None = None
+        grid = self._build_viewport_grid(self.split_fm)
+        self.pnl_fm_monitoring = wx.Panel(self.split_fm)
+        monitoring_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        self.split_fm_views = wx.SplitterWindow(self.pnl_fm_monitoring, style=wx.SP_LIVE_UPDATE | wx.SP_3DSASH)
+        self.split_fm_views.SetMinimumPaneSize(180)
+        self.split_fm_views.SetSashGravity(1 / 3)
+        self.vp_fm = FMViewport(self.split_fm_views)
+        self.vp_fm_intensity = FMIntensityViewport(self.split_fm_views)
+        self.split_fm_views.Initialize(self.vp_fm)
+        for viewport in (self.vp_fm, self.vp_fm_intensity):
+            viewport.SetForegroundColour(self._theme.text_secondary)
+            viewport.SetBackgroundColour(self._theme.viewport_background)
+            viewport.Hide()
+        monitoring_sizer.Add(self.split_fm_views, proportion=1, flag=wx.EXPAND)
+        self.pnl_fm_monitoring.SetSizer(monitoring_sizer)
+        self.pnl_fm_monitoring.Hide()
+        self.viewports = grid.viewports + (self.vp_fm, self.vp_fm_intensity)
+        self.split_fm.Initialize(grid)
+        sizer.Add(self.split_fm, proportion=1, flag=wx.EXPAND)
+        panel.SetSizer(sizer)
+        return panel
+
+    def show_fm_monitoring(self, show: bool) -> None:
+        """Show or hide the bottom panel while remembering its height.
+
+        :param show: Whether to display the fluorescence image and trace.
+        """
+        if show and not self.split_fm.IsSplit():
+            height = self.split_fm.ClientSize.height
+            panel_height = self._fm_panel_height or max(160, round(height * 0.3))
+            self.vp_fm.Show()
+            self.vp_fm_intensity.Show()
+            self.pnl_fm_monitoring.Show()
+            self.split_fm.SplitHorizontally(self.pnl_secom_grid, self.pnl_fm_monitoring,
+                                           -panel_height - self.split_fm.GetSashSize())
+            self.pnl_fm_monitoring.Layout()
+            if not self.split_fm_views.IsSplit():
+                self.split_fm_views.SplitVertically(self.vp_fm, self.vp_fm_intensity,
+                                                   self.split_fm_views.ClientSize.width // 3)
+        elif not show and self.split_fm.IsSplit():
+            self._fm_panel_height = self.pnl_fm_monitoring.Size.height
+            self.split_fm.Unsplit(self.pnl_fm_monitoring)
+
+    def _build_viewport_grid(self, parent: wx.Window) -> ViewportGrid:
+        """Build the four imaging viewports in their usual positions.
+
+        :param parent: Parent workspace panel.
         :returns: Viewport grid.
         """
-        self.pnl_secom_grid = ViewportGrid(self)
+        self.pnl_secom_grid = ViewportGrid(parent)
         self.vp_secom_tl = LiveViewport(self.pnl_secom_grid)
         self.vp_secom_tr = LiveViewport(self.pnl_secom_grid)
         self.vp_secom_bl = FeatureOverviewViewport(self.pnl_secom_grid)
@@ -228,44 +290,155 @@ class PnlTabFibsem(wx.Panel):
         self.vp_secom_br.Layout()
 
     def _build_settings_column(self) -> wx.Panel:
-        """Build the scrollable FIBSEM settings column.
+        """Build settings tabs at the top of the right column.
 
         :returns: Right settings column.
         """
         panel = wx.Panel(self, size=(400, -1), style=wx.BORDER_NONE)
         panel.SetBackgroundColour(self._theme.background)
+        self._settings_column = panel
+        self._milling_active = False
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        tab_panel = wx.Panel(panel, size=(-1, 40))
+        tab_panel.SetBackgroundColour(self._theme.text_secondary)
+        tab_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        self.btn_settings_workflow = TabButton(tab_panel, label="WORKFLOW", size=(160, 30), face_colour="def")
+        self.btn_settings_fm = TabButton(tab_panel, label="FM MONITORING", size=(160, 30), face_colour="def")
+        for button in (self.btn_settings_workflow, self.btn_settings_fm):
+            button.SetForegroundColour(self._theme.text_primary)
+            set_font(button, self._theme.font_size_button)
+            button.Bind(wx.EVT_BUTTON, self._select_settings_page)
+            tab_sizer.Add(button, flag=wx.LEFT | wx.ALIGN_BOTTOM, border=10)
+        self.btn_settings_workflow.SetToggle(True)
+        tab_panel.SetSizer(tab_sizer)
+        sizer.Add(tab_panel, flag=wx.EXPAND)
 
-        with vbox() as sizer:
-            self.scr_win_right = wx.ScrolledWindow(
-                panel,
-                size=(400, -1),
-                style=wx.VSCROLL,
-            )
-            self.scr_win_right.SetMinSize((400, 400))
-            self.scr_win_right.SetBackgroundColour(self._theme.background)
-            self.scr_win_right.EnableScrolling(False, True)
-            self.scr_win_right.SetScrollbars(-1, 10, 1, 1)
-
-            with vbox() as scroll_sizer:
-                fold_bar = FoldPanelBar(self.scr_win_right)
-                fold_bar.SetBackgroundColour(self._theme.background)
-                scroll_sizer.Add(fold_bar, flag=wx.EXPAND)
-
-                self._build_feature_section(fold_bar)
-                self._build_stage_position_section(fold_bar)
-                self._build_optical_settings_section(fold_bar)
-                self._build_streams_section(fold_bar)
-                self._build_acquisition_section(fold_bar)
-                self._build_acquired_section(fold_bar)
-                self._build_automation_section(fold_bar)
-                self._build_milling_section(fold_bar)
-
-            self.scr_win_right.SetSizer(scroll_sizer)
-            self.scr_win_right.FitInside()
-            sizer.Add(self.scr_win_right, proportion=1, flag=wx.EXPAND)
-
+        self.settings_book = wx.Simplebook(panel)
+        self.settings_book.SetMinSize((400, 100))
+        self.scr_win_right, workflow_bar = self._build_settings_page(self.settings_book)
+        self._build_feature_section(workflow_bar)
+        self._build_stage_position_section(workflow_bar)
+        self._build_optical_settings_section(workflow_bar)
+        self._build_streams_section(workflow_bar)
+        self._build_acquisition_section(workflow_bar)
+        self._build_acquired_section(workflow_bar)
+        self._build_automation_section(workflow_bar)
+        self._build_milling_section(workflow_bar)
+        self.settings_book.AddPage(self.scr_win_right, "Workflow", select=True)
+        self.scr_win_fm, fm_bar = self._build_settings_page(self.settings_book)
+        self._build_fm_monitoring_section(fm_bar)
+        self.settings_book.AddPage(self.scr_win_fm, "FM monitoring")
+        sizer.Add(self.settings_book, proportion=1, flag=wx.EXPAND)
         panel.SetSizer(sizer)
+        self.show_milling_progress(False)
         return panel
+
+    def _build_settings_page(self, parent: wx.Window) -> tuple[wx.ScrolledWindow, FoldPanelBar]:
+        """Create an independently scrollable group of existing fold panels.
+
+        :param parent: Settings book containing the page.
+        :returns: Scrolling window and its fold panel bar.
+        """
+        page = wx.ScrolledWindow(parent, size=(400, -1), style=wx.VSCROLL)
+        page.SetMinSize((400, 100))
+        page.SetBackgroundColour(self._theme.background)
+        page.EnableScrolling(False, True)
+        page.SetScrollRate(0, 10)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        fold_bar = FoldPanelBar(page)
+        fold_bar.SetBackgroundColour(self._theme.background)
+        sizer.Add(fold_bar, flag=wx.EXPAND)
+        page.SetSizer(sizer)
+        return page, fold_bar
+
+    def _select_settings_page(self, event: wx.CommandEvent) -> None:
+        """Switch settings without changing acquisition, view focus, or scroll positions.
+
+        :param event: Workflow or FM settings tab click.
+        """
+        monitoring = event.GetEventObject() is self.btn_settings_fm
+        self.settings_book.ChangeSelection(int(monitoring))
+        self.btn_settings_workflow.SetToggle(not monitoring)
+        self.btn_settings_fm.SetToggle(monitoring)
+        self.show_milling_progress(self._milling_active)
+
+    def _build_milling_progress(self, parent: wx.Window) -> wx.Panel:
+        """Build milling status and cancellation beneath the Mill button.
+
+        :param parent: Automated milling controls panel.
+        :returns: Milling progress panel.
+        """
+        self.pnl_milling_progress = wx.Panel(parent)
+        self.pnl_milling_progress.SetBackgroundColour(self._theme.section_header)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        self.pnl_milling_progress_controls = wx.Panel(self.pnl_milling_progress)
+        self.pnl_milling_progress_controls.SetBackgroundColour(self._theme.section_header)
+        self.pnl_milling_progress_controls.SetSizer(
+            self._build_automated_milling_progress_row(self.pnl_milling_progress_controls))
+        sizer.Add(self.pnl_milling_progress_controls, flag=wx.EXPAND)
+        self.lbl_milling_progress = create_label(self.pnl_milling_progress, "", self._theme.text_primary)
+        sizer.Add(self.lbl_milling_progress, flag=wx.ALL | wx.EXPAND, border=self._theme.spacing_standard)
+        self.pnl_milling_progress.SetSizer(sizer)
+        return self.pnl_milling_progress
+
+    def show_milling_progress(self, milling: bool) -> None:
+        """Show active milling progress within the Workflow settings page.
+
+        :param milling: Whether a milling workflow is active.
+        """
+        self._milling_active = milling
+        self.pnl_milling_progress_controls.Show(milling)
+        self.pnl_milling_progress.Show(milling)
+        self.txt_automated_milling_status.Show(not milling)
+        self.txt_automated_milling_status.Parent.Layout()
+        self.scr_win_right.FitInside()
+        self._settings_column.Layout()
+
+    def _build_fm_monitoring_section(self, fold_bar: FoldPanelBar) -> None:
+        """Build single-channel settings and controls for fluorescence tracking.
+
+        :param fold_bar: Parent settings column.
+        """
+        self.fp_fm_monitoring = fold_bar.create_and_add_item("FM MONITORING", nocaption=True)
+        panel = wx.Panel(self.fp_fm_monitoring)
+        panel.SetBackgroundColour(self._theme.background)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        self.chk_fm_show = wx.CheckBox(panel, label="Show monitoring panel")
+        self.chk_fm_show.SetForegroundColour(self._theme.text_primary)
+        sizer.Add(self.chk_fm_show, flag=wx.EXPAND | wx.ALL, border=5)
+        self.pnl_fm_streams = StreamBar(panel)
+        self.pnl_fm_streams.btn_add_stream.Hide()
+        sizer.Add(self.pnl_fm_streams, flag=wx.EXPAND)
+        rate_row = wx.BoxSizer(wx.HORIZONTAL)
+        rate_row.Add(create_label(panel, "Sampling rate", self._theme.text_primary),
+                     flag=wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, border=5)
+        self.sld_fm_sampling_rate = UnitFloatSlider(panel, value=1, min_val=0.1, max_val=10, unit="Hz")
+        self.sld_fm_sampling_rate.SetToolTip("Maximum trace samples per second")
+        rate_row.Add(self.sld_fm_sampling_rate, proportion=1, flag=wx.EXPAND)
+        sizer.Add(rate_row, flag=wx.EXPAND | wx.ALL, border=5)
+        self.lbl_fm_sampling_rate = create_label(panel, "Actual: -", self._theme.text_secondary)
+        sizer.Add(self.lbl_fm_sampling_rate, flag=wx.LEFT | wx.RIGHT | wx.BOTTOM, border=5)
+        self.lbl_fm_intensity = create_label(panel, "Mean ROI intensity: - a.u.", self._theme.text_primary)
+        self.lbl_fm_intensity.SetToolTip(INTENSITY_UNIT_TOOLTIP)
+        self.lbl_fm_roi = create_label(panel, "ROI: central half of the image", self._theme.text_secondary)
+        sizer.Add(self.lbl_fm_intensity, flag=wx.ALL, border=5)
+        sizer.Add(self.lbl_fm_roi, flag=wx.LEFT | wx.RIGHT | wx.BOTTOM, border=5)
+        self.btn_fm_start = create_text_button(
+            panel, "START MONITORING", height=48, text_colour=self._theme.button_text,
+            contrast_text_colour=self._theme.button_text_contrast, face_colour="blue",
+            icon="ico_meteor_fib_view_fm.png", font_size=self._theme.font_size_primary_action, contrast=True)
+        sizer.Add(self.btn_fm_start, flag=wx.EXPAND | wx.ALL, border=self._theme.spacing_standard)
+        buttons = wx.GridSizer(rows=1, cols=2, vgap=0, hgap=self._theme.spacing_standard)
+        self.btn_fm_pause = create_text_button(panel, "PAUSE TRACE", 24, self._theme.button_text)
+        self.btn_fm_reset = create_text_button(panel, "CLEAR TRACE", 24, self._theme.button_text)
+        for button in (self.btn_fm_pause, self.btn_fm_reset):
+            buttons.Add(button, flag=wx.EXPAND)
+        sizer.Add(buttons, flag=wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, border=self._theme.spacing_standard)
+        self.lbl_fm_status = create_label(panel, "Select an ROI and start monitoring.", self._theme.text_secondary)
+        sizer.Add(self.lbl_fm_status, flag=wx.ALL, border=5)
+        panel.SetSizer(sizer)
+        self.fp_fm_monitoring.add_item(panel)
+        self.fp_fm_monitoring.Hide()
 
     def _build_feature_section(self, fold_bar: FoldPanelBar) -> None:
         """Build feature selection and positioning controls.
@@ -289,8 +462,7 @@ class PnlTabFibsem(wx.Panel):
             )
             sizer.Add(
                 self._build_save_position_row(panel),
-                flag=wx.LEFT | wx.TOP | wx.BOTTOM,
-                border=5,
+                flag=wx.EXPAND,
             )
 
         panel.SetSizer(sizer)
@@ -402,13 +574,13 @@ class PnlTabFibsem(wx.Panel):
                 face_colour="blue",
                 icon="ico_save.png",
                 font_size=self._theme.font_size_body,
-                size=(180, 48),
                 contrast=True,
             )
             sizer.Add(
                 self.btn_feature_save_position,
+                proportion=1,
                 flag=wx.ALL | wx.EXPAND,
-                border=5,
+                border=self._theme.spacing_standard,
             )
         return sizer
 
@@ -675,22 +847,9 @@ class PnlTabFibsem(wx.Panel):
                 border=self._theme.spacing_standard,
             )
 
-            self.btn_acquire_overview = create_text_button(
-                panel,
-                LABEL_ACQUIRE_OVERVIEW,
-                height=48,
-                text_colour=self._theme.button_text,
-                contrast_text_colour=self._theme.button_text_contrast,
-                font_size=self._theme.font_size_prominent_button,
-            )
             sizer.Add(
-                self.btn_acquire_overview,
-                flag=wx.TOP | wx.BOTTOM | wx.LEFT,
-                border=self._theme.spacing_standard,
-            )
-            sizer.Add(
-                self._build_correlation_row(panel),
-                flag=wx.TOP | wx.BOTTOM | wx.LEFT,
+                self._build_overview_correlation_row(panel),
+                flag=wx.ALL | wx.EXPAND,
                 border=self._theme.spacing_standard,
             )
 
@@ -739,55 +898,29 @@ class PnlTabFibsem(wx.Panel):
     def _build_acquire_row(self, parent: wx.Window) -> wx.Sizer:
         """Build acquisition action, estimate, and progress controls.
 
-        The acquire button and the progress gauge are on the first line. The
-        estimated/remaining time sentence and the cancel button are on the
-        second line, with the cancel button aligned to the right edge so it
-        keeps a fixed position whatever the text length.
+        The full-width acquire button sits above the progress gauge. The time
+        estimate and cancel button share the bottom line, with cancellation
+        aligned to the right edge.
 
         :param parent: Parent window.
         :returns: Acquisition row.
         """
-        button_panel = wx.Panel(parent, size=(200, 48))
-        button_panel.SetBackgroundColour(self._theme.background)
-        with hbox() as button_sizer:
-            self.btn_cryosecom_acquire = create_text_button(
-                button_panel,
-                LABEL_ACQUIRE,
-                height=48,
-                text_colour=self._theme.button_text,
-                contrast_text_colour=self._theme.button_text_contrast,
-                face_colour="blue",
-                icon="ico_acqui.png",
-                font_size=self._theme.font_size_primary_action,
-                contrast=True,
-            )
-            button_sizer.Add(
-                self.btn_cryosecom_acquire,
-                proportion=1,
-                flag=wx.ALIGN_CENTER,
-            )
-        button_panel.SetSizer(button_sizer)
+        self.btn_cryosecom_acquire = create_text_button(
+            parent,
+            LABEL_ACQUIRE,
+            height=48,
+            text_colour=self._theme.button_text,
+            contrast_text_colour=self._theme.button_text_contrast,
+            face_colour="blue",
+            icon="ico_acqui.png",
+            font_size=self._theme.font_size_primary_action,
+            contrast=True,
+        )
 
         with vbox() as sizer:
-            with hbox() as top_sizer:
-                top_sizer.Add(
-                    button_panel,
-                    flag=wx.ALL | wx.ALIGN_CENTER_VERTICAL,
-                    border=2,
-                )
-                self.gauge_cryosecom_acq = wx.Gauge(
-                    parent,
-                    range=100,
-                    size=(50, 10),
-                    style=wx.GA_SMOOTH,
-                )
-                top_sizer.Add(
-                    self.gauge_cryosecom_acq,
-                    proportion=1,
-                    flag=wx.ALIGN_CENTER_VERTICAL | wx.LEFT,
-                    border=self._theme.spacing_standard,
-                )
-            sizer.Add(top_sizer, flag=wx.EXPAND)
+            sizer.Add(self.btn_cryosecom_acquire, flag=wx.EXPAND)
+            self.gauge_cryosecom_acq = wx.Gauge(parent, range=100, size=(50, 10), style=wx.GA_SMOOTH)
+            sizer.Add(self.gauge_cryosecom_acq, flag=wx.TOP | wx.EXPAND, border=self._theme.spacing_standard)
 
             with hbox() as bottom_sizer:
                 with vbox() as text_sizer:
@@ -831,22 +964,31 @@ class PnlTabFibsem(wx.Panel):
             )
         return sizer
 
-    def _build_correlation_row(self, parent: wx.Window) -> wx.Sizer:
-        """Build the FIB/FM correlation action.
+    def _build_overview_correlation_row(self, parent: wx.Window) -> wx.Sizer:
+        """Build equal-width overview and FIB/FM correlation buttons in one row.
 
         :param parent: Parent window.
-        :returns: Correlation action row.
+        :returns: Overview acquisition and correlation row.
         """
-        with hbox() as sizer:
-            self.btn_tdct = create_text_button(
-                parent,
-                "Correlate FIB/FM",
-                height=48,
-                text_colour=self._theme.button_text,
-                contrast_text_colour=self._theme.button_text_contrast,
-                font_size=self._theme.font_size_prominent_button,
-            )
-            sizer.Add(self.btn_tdct)
+        sizer = wx.GridSizer(rows=1, cols=2, vgap=0, hgap=self._theme.spacing_standard)
+        self.btn_acquire_overview = create_text_button(
+            parent,
+            LABEL_ACQUIRE_OVERVIEW,
+            height=48,
+            text_colour=self._theme.button_text,
+            contrast_text_colour=self._theme.button_text_contrast,
+            font_size=self._theme.font_size_button,
+        )
+        self.btn_tdct = create_text_button(
+            parent,
+            "CORRELATE FIB/FM",
+            height=48,
+            text_colour=self._theme.button_text,
+            contrast_text_colour=self._theme.button_text_contrast,
+            font_size=self._theme.font_size_button,
+        )
+        sizer.Add(self.btn_acquire_overview, flag=wx.EXPAND)
+        sizer.Add(self.btn_tdct, flag=wx.EXPAND)
         return sizer
 
     def _build_acquired_section(self, fold_bar: FoldPanelBar) -> None:
@@ -931,7 +1073,7 @@ class PnlTabFibsem(wx.Panel):
             )
             sizer.Add(
                 self.btn_run_automated_milling,
-                flag=wx.LEFT | wx.RIGHT | wx.TOP | wx.EXPAND,
+                flag=wx.ALL | wx.EXPAND,
                 border=self._theme.spacing_standard,
             )
 
@@ -945,19 +1087,10 @@ class PnlTabFibsem(wx.Panel):
                 flag=wx.LEFT | wx.RIGHT | wx.TOP | wx.EXPAND,
                 border=self._theme.spacing_standard,
             )
-            sizer.Add(
-                self._build_automated_milling_progress_row(panel),
-                flag=wx.EXPAND,
-            )
-
-            self.txt_automated_milling_status = create_label(
-                panel, "", self._theme.text_primary
-            )
-            sizer.Add(
-                self.txt_automated_milling_status,
-                flag=wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-                border=self._theme.spacing_standard,
-            )
+            sizer.Add(self._build_milling_progress(panel), flag=wx.EXPAND)
+            self.txt_automated_milling_status = create_label(panel, "", self._theme.text_primary)
+            sizer.Add(self.txt_automated_milling_status, flag=wx.ALL | wx.EXPAND,
+                      border=self._theme.spacing_standard)
 
         panel.SetSizer(sizer)
         self.fp_automation.add_item(panel)
@@ -982,12 +1115,14 @@ class PnlTabFibsem(wx.Panel):
                     size=(200, 8),
                     style=wx.GA_SMOOTH,
                 )
-                gauge_sizer.Add(self.gauge_automated_milling)
+                self.gauge_automated_milling.SetMinSize((40, 8))
+                gauge_sizer.Add(self.gauge_automated_milling, flag=wx.EXPAND)
                 gauge_sizer.AddStretchSpacer()
             gauge_panel.SetSizer(gauge_sizer)
             sizer.Add(
                 gauge_panel,
-                flag=wx.LEFT | wx.RIGHT | wx.ALIGN_CENTER_VERTICAL,
+                proportion=1,
+                flag=wx.LEFT | wx.RIGHT | wx.EXPAND,
                 border=self._theme.spacing_standard,
             )
 
