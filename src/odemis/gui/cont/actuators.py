@@ -15,8 +15,12 @@ Odemis is distributed in the hope that it will be useful, but WITHOUT ANY WARRAN
 You should have received a copy of the GNU General Public License along with Odemis. If not, see http://www.gnu.org/licenses/.
 '''
 
+import threading
+from concurrent.futures import CancelledError, Future
+from functools import partial
 from typing import Dict, Tuple, Optional
 
+from odemis import model
 from odemis.gui.util.widgets import VigilantAttributeConnector
 from odemis.gui.comp.combo import ComboBox
 import logging
@@ -248,3 +252,175 @@ class ActuatorController(object):
 
         # everything else we don't process
         event.Skip()
+
+
+class EBeamFocusFollowStageController:
+    """
+    Keeps the e-beam in focus when the stage moves along Z, by moving the e-beam focus
+    by the stage Z shift multiplied by a factor, as long as the "follow" VA is True.
+    With the default factor of 1, the stage Z is expected to increase away from the pole-piece,
+    so that the working distance changes by the same amount. Use -1 if the stage Z increases
+    towards the pole-piece.
+    If a focus move fails, the e-beam focus stops following the stage (and the "follow" VA
+    is set to False), as the focus is not anymore in sync with the stage. The focus moves still
+    pending are cancelled, so that they don't move the focus after the failure (e.g. while the
+    user refocuses).
+    """
+
+    def __init__(
+        self,
+        stage: model.Actuator,
+        ebeam_focus: model.Actuator,
+        follow: model.BooleanVA,
+        factor: float = 1.0,
+    ) -> None:
+        """
+        :param stage: The sample stage, with a z axis.
+        :param ebeam_focus: The e-beam focus, with a z axis (the working distance).
+        :param follow: When True, the e-beam focus follows the stage Z moves.
+        :param factor: The e-beam focus shift for a stage Z shift of 1 m. Typically 1 or -1,
+        depending on the direction of the stage Z axis compared to the working distance.
+        :raises ValueError: If the factor is 0.
+        """
+        if factor == 0:
+            raise ValueError("factor must not be 0")
+        self._factor = factor
+        self._stage = stage
+        self._ebeam_focus = ebeam_focus
+        self._follow = follow
+        # Protects _following, _last_stage_z, _link_id and _pending_moves
+        self._lock = threading.Lock()
+        self._following = False  # True when the e-beam focus follows the stage Z
+        self._last_stage_z = None  # last stage Z position seen while the e-beam focus follows the stage
+        self._link_id = 0  # incremented at each link, to ignore failures of the moves of a previous link
+        self._pending_moves = set()  # Futures of the focus moves not yet finished
+        # Always subscribed, and _on_stage_pos() ignores the updates when not following. Subscribing
+        # only while following would require to (un)subscribe with the lock held, which can deadlock:
+        # a proxy VA subscribe() waits for its notification thread, which might be waiting for the
+        # lock in _on_stage_pos().
+        self._stage.position.subscribe(self._on_stage_pos)
+        follow.subscribe(self._on_follow, init=True)
+
+    def _on_follow(self, _: bool) -> None:
+        """
+        Start or stop following the stage Z moves with the e-beam focus, according to the "follow" VA.
+        The current value of the VA is used (instead of the value passed), as the VA can be set from
+        different threads, so the notifications might arrive in a different order than the changes.
+        If the stage position cannot be read, the link is not established, and the VA is reset to False,
+        so that the user can try again later.
+        """
+        link_failed = False
+        with self._lock:
+            if self._follow.value:
+                if not self._following:
+                    try:
+                        stage_z = self._stage.position.value["z"]
+                    except Exception:
+                        logging.exception("Failed to read the stage Z position, cannot link the e-beam focus")
+                        link_failed = True
+                    else:
+                        self._last_stage_z = stage_z
+                        self._following = True
+                        self._link_id += 1
+                        logging.debug("E-beam focus linked to stage Z at %s m", stage_z)
+            else:
+                self._stop_following()
+
+        if link_failed:
+            # Outside of the lock, as it calls _on_follow() again
+            self._follow.value = False
+
+    def _stop_following(self) -> None:
+        """
+        Stop following the stage Z moves. Must be called with the lock held.
+        """
+        if self._following:
+            self._following = False
+            self._last_stage_z = None
+            logging.debug("E-beam focus unlinked from stage Z")
+
+    def _on_stage_pos(self, _: Dict[str, float]) -> None:
+        """
+        Called when the stage position changes. If the e-beam focus follows the stage,
+        moves the e-beam focus by the stage Z shift multiplied by the factor.
+        The notified position is only used as a trigger: the current stage position is read instead,
+        as the notification might be older than the position read when linking (e.g. it was already
+        queued when the user linked). Using it would move the e-beam focus for a stage move which
+        happened before linking.
+        """
+        with self._lock:
+            if not self._following:
+                return
+            link_id = self._link_id
+            try:
+                stage_z = self._stage.position.value["z"]
+            except Exception:
+                logging.exception("Failed to read the stage Z position, cannot move the e-beam focus")
+                f = None
+            else:
+                stage_shift = stage_z - self._last_stage_z
+                if stage_shift == 0:
+                    return
+                shift = stage_shift * self._factor
+                self._last_stage_z = stage_z
+                try:
+                    f = self._ebeam_focus.moveRel({"z": shift})
+                    self._pending_moves.add(f)
+                    logging.debug("Moving e-beam focus by %s m to follow the stage Z", shift)
+                except Exception:
+                    logging.exception("Failed to move the e-beam focus by %s m to follow the stage Z", shift)
+                    f = None
+
+        if f is None:
+            self._on_focus_move_failed(link_id)
+        else:
+            # Outside of the lock, as the callback is called immediately if the move is already over
+            f.add_done_callback(partial(self._on_focus_move_done, shift=shift, link_id=link_id))
+
+    def _on_focus_move_done(self, f: Future, shift: float, link_id: int) -> None:
+        """
+        Called when a focus move, following the stage, is over. Stops following the stage if it failed.
+
+        :param f: The future of the focus move.
+        :param shift: The shift requested to the e-beam focus.
+        :param link_id: The link during which the move was requested.
+        """
+        with self._lock:
+            self._pending_moves.discard(f)
+
+        try:
+            f.result()
+        except CancelledError:
+            # Typically, cancelled by _on_focus_move_failed(), after another move failed
+            logging.debug("E-beam focus move by %s m to follow the stage Z was cancelled", shift)
+        except Exception:
+            logging.exception("Failed to move the e-beam focus by %s m to follow the stage Z", shift)
+        else:
+            return
+        self._on_focus_move_failed(link_id)
+
+    def _on_focus_move_failed(self, link_id: int) -> None:
+        """
+        Stop following the stage, as the e-beam focus is not anymore in sync with the stage Z.
+        It's not safe to retry the move, as it might have partially happened. Instead, the user
+        has to refocus, and link again. The pending focus moves are cancelled, so that they don't
+        move the focus after the failure. A move already running cannot be cancelled, but as the
+        focus has to be adjusted by the user anyway, it's fine.
+
+        :param link_id: The link during which the failed move was requested. If the link was
+        stopped since then (by the user, or due to another failure), nothing is done, so that a
+        late failure doesn't stop a new link.
+        """
+        with self._lock:
+            if not self._following or link_id != self._link_id:
+                logging.debug("E-beam focus move failure of a previous link, ignored")
+                return
+            self._stop_following()
+            to_cancel = list(self._pending_moves)
+
+        logging.error("E-beam focus not following the stage Z anymore, refocus and link again")
+        # Outside of the lock, as cancelling calls _on_focus_move_done() immediately
+        for f in to_cancel:
+            f.cancel()
+        # Outside of the lock, as it calls _on_follow(), and updates the GUI
+        self._follow.value = False
