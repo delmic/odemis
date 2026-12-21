@@ -1053,8 +1053,12 @@ def getCenterOfTiles(tiles, result_shape):
     dist_centers_tile_pixels = [ct - ci for ct, ci in zip(center_tile_pixel, center_image_pixel)]
     # converts the centers distance, so this variable can be multiplied by the transformation matrix
     dist_centers_tile_pixels = numpy.array(dist_centers_tile_pixels).transpose()
-    # transformation matrix
-    tmat = get_img_transformation_matrix(first_tile.metadata)
+    # Transformation matrix, using the corrected rotation, shear and pixel size (*_COR),
+    # in the same way as get_tile_md_pos(). The tiles displayed in the GUI already have the
+    # corrections applied, but the raw tiles merged by mergeTiles() do not.
+    tmd = dict(ft_md)
+    mergeMetadata(tmd)
+    tmat = get_img_transformation_matrix(tmd)
     # distance of the centers converted to world coordinates
     dist_centers_w = tmat @ dist_centers_tile_pixels
     # convert the variable from a numpy.matrix to a numpy.array

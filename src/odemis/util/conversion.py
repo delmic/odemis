@@ -409,8 +409,14 @@ def get_tile_md_pos(i, tile_size, tileda, origda):
     # center of the tile relative to the center of the image
     tile_rel_to_img_center_pixels = tile_center_pixels - img_center
 
-    # calculate the transformation matrix
-    tmat = get_img_transformation_matrix(md)
+    # Transformation matrix, using the corrected rotation, shear and pixel size (*_COR),
+    # as the tile is displayed with these corrections. The position correction (MD_POS_COR)
+    # is not used here: it is applied later, on the metadata of the tile.
+    # Local import, to avoid circular import (img imports conversion)
+    from odemis.util.img import mergeMetadata
+    md_cor = dict(md)
+    mergeMetadata(md_cor)
+    tmat = get_img_transformation_matrix(md_cor)
 
     # Converts the tile_rel_to_img_center_pixels array of coordinates to a 2 x 1 matrix
     # The numpy.array(array) function returns a 1 x 2 matrix, so .transpose() is called
