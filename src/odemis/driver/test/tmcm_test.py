@@ -151,6 +151,73 @@ class TestStatic(unittest.TestCase):
         dev.terminate()
         os.remove(PARAM_FILE)
 
+    def test_param_lost_move_timeout(self):
+        """
+        Check that if the axis parameters are lost (eg, power cycle of the motors),
+        it's detected after a move timeout, and the parameters are restored.
+        """
+        PARAM_FILE = "tmcm_test_lost.tmcm.tsv"
+        with open(PARAM_FILE, "w") as f:
+            f.write("A1\t4\t1000\nA1\t5\t500\n")
+
+        dev = CLASS(param_file=PARAM_FILE, **KWARGS_SIM)
+        try:
+            speed_orig = dev.speed.value["x"]
+
+            # Simulate a loss of the parameters: very slow speed and different accel
+            dev.SetAxisParam(1, 4, 1)
+            dev.SetAxisParam(1, 5, 100)
+
+            f = dev.moveRel({"x": 10e-6})
+            with self.assertLogs(level=logging.WARNING) as cm:
+                with self.assertRaises(TimeoutError):
+                    f.result()
+            self.assertTrue(any("Parameters of axis 1 changed" in m for m in cm.output))
+
+            # Parameters should be back
+            self.assertEqual(dev.GetAxisParam(1, 4), 1000)
+            self.assertEqual(dev.GetAxisParam(1, 5), 500)
+            self.assertEqual(dev.speed.value["x"], speed_orig)
+
+            # The next move should work fine
+            dev.moveRel({"x": -10e-6}).result()
+        finally:
+            dev.terminate()
+            os.remove(PARAM_FILE)
+
+    def test_param_lost_referencing(self):
+        """
+        Check that if the axis parameters are lost, it's detected before referencing,
+        and the parameters are restored.
+        """
+        dev = CLASS(**KWARGS_SIM)
+        try:
+            accel_orig = dev.GetAxisParam(1, 5)
+            ref_speed_orig = dev.GetAxisParam(1, 194)
+            speed_orig = dev.speed.value["x"]
+            dev.SetAxisParam(1, 4, 1)
+            dev.SetAxisParam(1, 5, accel_orig + 1)
+            dev.SetAxisParam(1, 194, 1)
+            ref_mode_orig = dev.GetAxisParam(1, 193)
+            dev.SetAxisParam(1, 193, ref_mode_orig + 1)
+
+            with self.assertLogs(level=logging.WARNING) as cm:
+                dev.reference({"x"}).result()
+            self.assertTrue(any("Parameters of axis 1 changed" in m for m in cm.output))
+            self.assertEqual(dev.GetAxisParam(1, 5), accel_orig)
+            self.assertEqual(dev.GetAxisParam(1, 194), ref_speed_orig)
+            self.assertEqual(dev.GetAxisParam(1, 193), ref_mode_orig)
+            self.assertEqual(dev.speed.value["x"], speed_orig)
+
+            # Parameters not changed => no warning, and nothing written
+            with mock.patch.object(dev, "SetAxisParam", wraps=dev.SetAxisParam) as sap:
+                dev.reference({"x"}).result()
+                written = [c.args[:2] for c in sap.call_args_list]
+            self.assertNotIn((1, 4), written)
+            self.assertNotIn((1, 5), written)
+        finally:
+            dev.terminate()
+
 
 class TestSendInstructionRetry(unittest.TestCase):
     """

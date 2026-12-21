@@ -441,6 +441,10 @@ class TMCLController(model.Actuator):
                 # Probably some old error left-over, no need to worry too much
                 logging.warning(str(ex))
 
+        # Record the axis parameters as they are now, so that we can later detect if
+        # they have been lost (eg, the motor power supply was turned off and on).
+        self._expected_axis_params = self._read_tracked_axis_params()
+
         # Add digital output axes
         self._do_axes = do_axes or {}
         self._led_prot_do = led_prot_do or {}
@@ -1790,6 +1794,51 @@ class TMCLController(model.Actuator):
             # Acceleration is directly in µstep/s² (aka pps²)
             return accel * self._ustepsize[a]  # m/s²
 
+    def _read_tracked_axis_params(self) -> Dict:
+        """
+        Read the current value of the axis parameters related to the speed and
+        acceleration. They should stay constant during the lifetime of the driver.
+        :return: (axis, param) -> value, as currently read from the controller
+        """
+        params = [4, 5]  # max speed, max accel
+        if self._modl in USE_INTERNAL_UNIT_429:
+            params += [153, 154]  # ramp divisor, pulse divisor
+        # Reference search mode, reference search speed and reference switch speed.
+        # The "2xFinalForward" procedure changes them at every referencing, so they
+        # are not constant then.
+        if self._refproc != REFPROC_2XFF:
+            params += [193, 194, 195]
+        return {(a, p): self.GetAxisParam(a, p)
+                for a in sorted(self._name_to_axis.values()) for p in params}
+
+    def _checkAxisParams(self, axes: Set[int]) -> Set[int]:
+        """
+        Check that the speed/acceleration parameters of the given axes still have the
+        same value as after initialisation. If not (typically because the power of the
+        motors was turned off and on), report it, and write back the expected values.
+        :param axes: the axes IDs to check
+        :return: the axes IDs whose parameters had changed (and have been restored)
+        """
+        changed = {}  # axis ID -> list of (param, expected, actual)
+        for (a, p), expected in self._expected_axis_params.items():
+            if a not in axes:
+                continue
+            actual = self.GetAxisParam(a, p)
+            if actual != expected:
+                changed.setdefault(a, []).append((p, expected, actual))
+
+        if not changed:
+            return set()
+
+        for a, diffs in changed.items():
+            logging.warning("Parameters of axis %d changed since initialisation (%s), possibly "
+                            "due to a power loss of the controller. Restoring them.",
+                            a, ", ".join("param %d = %d instead of %d" % d for d in diffs))
+            for p, expected, _ in diffs:
+                self.SetAxisParam(a, p, expected)
+
+        return set(changed.keys())
+
     def _updateTemperatureVA(self):
         """
         Update the temperature VAs, assuming that the 2 analogue inputs are
@@ -2117,9 +2166,19 @@ class TMCLController(model.Actuator):
                     logging.warning("Stopping move due to timeout after %g s.", max_dur)
                     for i in moving_axes:
                         self.MotorStop(i)
-                    raise TimeoutError("Move is not over after %g s, while "
-                                       "expected it takes only %g s" %
-                                       (max_dur, dur))
+                    msg = ("Move is not over after %g s, while expected it takes only %g s" %
+                           (max_dur, dur))
+                    # A typical cause is that the axis parameters (eg, speed) have been
+                    # lost, so check them, and restore them if needed.
+                    try:
+                        restored = self._checkAxisParams(moving_axes)
+                    except Exception:
+                        logging.exception("Failed to check the axis parameters after a move timeout")
+                    else:
+                        if restored:
+                            msg += " (parameters of axes %s had changed, and have been restored)" % (
+                                   ", ".join(str(a) for a in sorted(restored)),)
+                    raise TimeoutError(msg)
 
                 # Update the position from time to time (10 Hz)
                 if now - last_upd > 0.1 or last_axes != moving_axes:
@@ -2183,6 +2242,9 @@ class TMCLController(model.Actuator):
                         if future._must_stop.is_set():
                             raise CancelledError()
                         aid = self._name_to_axis[a]
+                        # The axis parameters might have been lost (eg, motor power
+                        # turned off and on). Make sure they are correct before referencing.
+                        self._checkAxisParams({aid})
                         future._current_axis = aid
                         self.referenced._value[a] = False
                         self._startReferencing(aid)
