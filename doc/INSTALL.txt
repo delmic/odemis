@@ -77,6 +77,11 @@ sudo ./setup.py install --root=/ --install-scripts=/usr/bin/ --install-data=/usr
 Note: the scripts must be installed in /usr/bin, as odemis-start assumes the backend
 executables (odemisd-start-daemon and odemisd) are in this directory.
 
+Create the global configuration files (only the first time, as this resets
+any existing settings):
+sudo mkdir -p /etc/odemis
+sudo install -m 644 /usr/share/odemis/data_sharing.config.default /etc/odemis/data_sharing.config
+
 To get the fluorophores database (for the SECOM/DELPHI), you can run this command:
 ./util/getfluodb.py
 Then copy all the fluodb directory to /usr/share/odemis/fluodb/

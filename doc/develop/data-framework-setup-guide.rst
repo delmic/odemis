@@ -97,12 +97,20 @@ The per-organisation data sharing acceptance is stored in:
 
 .. code-block:: text
 
-   ~/.config/odemis/data_sharing.config
+   /etc/odemis/data_sharing.config
 
-This file is created automatically, with ``acquisition_analytics = false``, if
-it doesn't exist when Odemis starts. Afterwards, Odemis never modifies it. It
-is read only once, at start-up, so it must be edited before Odemis is
-started.
+This file is created when installing the Odemis package, with
+``acquisition_analytics = false``. Odemis never modifies it. If the file
+is missing, the data sharing is disabled. To recreate it, copy the default
+version:
+
+.. code-block:: bash
+
+   sudo mkdir -p /etc/odemis
+   sudo cp /usr/share/odemis/data_sharing.config.default /etc/odemis/data_sharing.config
+
+It is read only once, at start-up, so it must be edited (as root, for instance
+with ``sudo nano /etc/odemis/data_sharing.config``) before Odemis is started.
 
 A typical file looks like:
 

@@ -26,7 +26,6 @@ import logging
 import os
 import shutil
 import socket
-import stat
 import tempfile
 import time
 import unittest
@@ -80,14 +79,19 @@ class TestDataCollectorConfig(unittest.TestCase):
     def tearDown(self) -> None:
         shutil.rmtree(str(self._tmp_conf_dir), ignore_errors=True)
 
-    def test_missing_file_is_created_disabled(self) -> None:
-        """A missing config file is created, with acquisition_analytics = false."""
+    def test_missing_file_is_disabled(self) -> None:
+        """A missing config file is read as disabled, and is not created."""
         cfg = _make_config(self._tmp_conf_dir)
-        self.assertTrue(cfg.file_path.exists())
         self.assertFalse(cfg.acquisition_analytics)
-        self.assertFalse(_make_config(self._tmp_conf_dir).acquisition_analytics)
-        mode = stat.S_IMODE(os.stat(str(cfg.file_path)).st_mode)
-        self.assertEqual(mode, 0o600)
+        self.assertFalse(cfg.file_path.exists())
+
+    def test_default_template_is_disabled(self) -> None:
+        """The default config file installed by the package has data sharing disabled."""
+        template = (Path(__file__).parents[4] / "install" / "linux" / "usr" / "share" / "odemis" /
+                    "data_sharing.config.default")
+        cfg = _make_config(self._tmp_conf_dir, content=template.read_text(encoding="utf-8"))
+        self.assertFalse(cfg.acquisition_analytics)
+        self.assertTrue(cfg._cp.has_option("general", "acquisition_analytics"))
 
     def test_read_value_and_file_untouched(self) -> None:
         """The value is read from the file, and the file is never modified."""
