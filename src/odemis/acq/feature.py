@@ -44,6 +44,7 @@ from odemis.acq.milling import DEFAULT_MILLING_TASKS_PATH
 from odemis.acq.move import Posture, MicroscopePostureManager
 from odemis.acq.stitching._tiledacq import SAFE_REL_RANGE_DEFAULT
 from odemis.acq.stream import Stream, StaticFluoStream, StaticSEMStream, StaticFIBStream
+from odemis.acq.stream._fluo_monitor import DEFAULT_FM_MONITORING_ROI, validate_monitoring_roi
 from odemis.dataio import find_fittest_converter, splitext
 from odemis.gui.cont.cryo_project import IMG_FILENAME, IMG_IN_FILE_IDS, add_image
 from odemis.model import MD_IN_FILE_INDEX
@@ -342,6 +343,9 @@ class CryoFeature(object):
             cls=(int, float),
             setter=self._set_milling_alignment_area,
         )
+        self.fm_monitoring_roi = model.TupleContinuous(
+            DEFAULT_FM_MONITORING_ROI, range=((0, 0, 0, 0), (1, 1, 1, 1)),
+            cls=(int, float), setter=validate_monitoring_roi)
 
         if milling_tasks is None:
             # Find the default milling tasks, starting by looking into the config directory, and then
@@ -539,6 +543,12 @@ def feature_decoder(feature_raw: Dict) -> CryoFeature:
     feature.system_state = copy.deepcopy(feature_raw.get('system_state'))
     feature.superz_stream_name = feature_raw.get('superz_stream_name', None)
     feature.superz_focused = feature_raw.get('superz_focused', None)
+    fm_monitoring_roi = feature_raw.get('fm_monitoring_roi')
+    if fm_monitoring_roi is not None:
+        try:
+            feature.fm_monitoring_roi.value = tuple(fm_monitoring_roi)
+        except (IndexError, TypeError, ValueError) as exc:
+            logging.warning("Ignoring invalid FM monitoring ROI for feature %s: %s", feature.name.value, exc)
     milling_alignment_area = feature_raw.get('milling_alignment_area')
     if milling_alignment_area is not None:
         try:

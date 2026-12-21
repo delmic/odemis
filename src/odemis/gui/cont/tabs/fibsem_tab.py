@@ -36,7 +36,9 @@ from odemis.acq.milling import is_milling_enabled
 from odemis.acq.move import Posture, MILLING_RANGE
 from odemis.acq.stream import (
     FIBStream,
+    FluoMonitoringStream,
     LiveStream,
+    ROIIntensityStream,
     SEMStream,
     StaticFIBStream,
     StaticStream,
@@ -47,6 +49,7 @@ from odemis.gui.conf.data import get_local_vas
 from odemis.gui.cont import milling, settings
 from odemis.gui.cont.acquisition.cryo_acq import CryoAcquiController
 from odemis.gui.cont.features import CryoFeatureController
+from odemis.gui.cont.fm_monitor import FMMonitoringController
 from odemis.gui.cont.stream_bar import CryoFIBAcquiredStreamsController, CryoStreamsController
 from odemis.gui.cont.tabs.tab import Tab
 from odemis.gui.model import TabName, TOOL_ACT_ZOOM_FIT
@@ -75,7 +78,7 @@ class FibsemTab(Tab):
         self.main_data = main_data
 
         # First we create the views, then the streams
-        vpv = self._create_views(main_data, panel.pnl_secom_grid.viewports)
+        vpv = self._create_views(main_data, panel.viewports)
 
         # Order matters!
         self.view_controller = viewcont.ViewPortController(tab_data, panel, vpv)
@@ -213,13 +216,29 @@ class FibsemTab(Tab):
 
         self._update_angle_controls()
         self.tab_data_model.streams.subscribe(self._remove_deleted_acquired_streams)
+        self.fm_monitor_controller = FMMonitoringController(self, panel)
+        main_data.is_milling.subscribe(self._show_milling_progress, init=True)
 
     @call_in_wx_main
-    def _on_view(self, view):
-        """Hide/Disable milling controls when fib view is not selected"""
+    def _show_milling_progress(self, milling: bool) -> None:
+        """Update the Workflow milling progress controls on the GUI thread.
+
+        :param milling: Whether a milling workflow is active.
+        """
+        self.panel.show_milling_progress(milling)
+
+    @call_in_wx_main
+    def _on_view(self, view: guimod.StreamView) -> None:
+        """Show view controls while keeping milling controls available during monitoring.
+
+        :param view: Newly focused microscope or intensity view.
+        """
         # is_fib_view = issubclass(view.stream_classes, FIBStream)
         is_fib_view = view == self.panel.vp_secom_br.view
-        self.panel.fp_milling.Show(is_fib_view and is_milling_enabled())
+        monitoring = self.tab_data_model.fmMonitoring.value
+        milling_active = self.main_data.is_milling.value
+        fm_view = view in (self.panel.vp_fm.view, self.panel.vp_fm_intensity.view)
+        self.panel.fp_milling.Show((is_fib_view or monitoring or milling_active) and is_milling_enabled())
         # TODO: activate the corresponding channel on xtui
 
         self.tab_data_model.is_sem_active_view = view == self.panel.vp_secom_tl.view
@@ -234,10 +253,11 @@ class FibsemTab(Tab):
             self._acquisition_controller._panel.btn_cryosecom_acquire.SetLabel(txt)
 
         live = issubclass(view.stream_classes, LiveStream)
-        self.panel.fp_secom_streams.Show(live)
-        self.panel.fp_acquisitions.Show(live)
-        self.panel.fp_automation.Show(not live and is_milling_enabled())
-        self.panel.fp_acquired.Show(not live)
+        self.panel.fp_secom_streams.Show(live and not fm_view)
+        self.panel.fp_acquisitions.Show(live and not fm_view)
+        self.panel.fp_automation.Show((not live or monitoring or milling_active) and is_milling_enabled())
+        self.panel.fp_acquired.Show(not live and not fm_view)
+        self.panel.Layout()
 
     def _update_current_stream(self, view) -> None:
         """
@@ -267,12 +287,14 @@ class FibsemTab(Tab):
     def streambar_controller(self):
         return self._streambar_controller
 
-    def _create_views(self, main_data, viewports):
+    def _create_views(self, main_data: guimod.MainGUIData, viewports: tuple) -> collections.OrderedDict:
+        """Create the four imaging views and two bottom monitoring views.
+
+        :param main_data: Shared microscope hardware and state.
+        :param viewports: Imaging viewports followed by fluorescence and plot viewports.
+        :returns: View definitions for the viewport controller.
         """
-        Create views depending on the actual hardware present
-        return OrderedDict: as needed for the ViewPortController
-        """
-        # Acquired data at the top, live data at the bottom
+        # The bottom monitoring panel is separate from the four imaging quadrants.
         vpv = collections.OrderedDict([
             (viewports[0],  # focused view
              {
@@ -297,6 +319,14 @@ class FibsemTab(Tab):
             (viewports[3],
              {"name": "FeatureView",
               "stream_classes": StaticFIBStream,
+              }),
+            (viewports[4],
+             {"name": "Live FM",
+              "stream_classes": FluoMonitoringStream,
+              }),
+            (viewports[5],
+             {"name": "FM intensity",
+              "stream_classes": ROIIntensityStream,
               }),
         ])
 
@@ -429,6 +459,8 @@ class FibsemTab(Tab):
             target=FIBSEM_POSTURES,
             tooltip=f"FIBSEM tab is only available at {', '.join(FIBSEM_POSTURES)} postures"
         )
+        if posture not in FIBSEM_POSTURES and hasattr(self, "fm_monitor_controller"):
+            self.fm_monitor_controller.stop()
         self._update_angle_controls()
         # update the stage position buttons
         if self._posture_switch_future.done():
@@ -532,11 +564,23 @@ class FibsemTab(Tab):
             logging.exception("Failed to switch posture")
         self._on_current_posture(self.pm.current_posture.value)
 
-    def terminate(self):
+    def terminate(self) -> None:
+        """Stop optical monitoring and beam streams before closing the tab."""
+        self.fm_monitor_controller.terminate()
+        self.main_data.is_milling.unsubscribe(self._show_milling_progress)
         self.pm.current_posture.unsubscribe(self._on_current_posture)
         # make sure the streams are stopped
         for s in self.tab_data_model.streams.value:
             s.is_active.value = False
+
+    def Show(self, show: bool = True) -> None:
+        """Release the optical hardware when leaving the outer FIBSEM tab.
+
+        :param show: Whether the FIBSEM tab is visible.
+        """
+        if not show:
+            self.fm_monitor_controller.stop()
+        super().Show(show)
 
     @classmethod
     def get_display_priority(cls, main_data):
@@ -544,10 +588,3 @@ class FibsemTab(Tab):
             return 2
         else:
             return None
-
-    # def Show(self, show=True):
-    #     assert (show != self.IsShown())  # we assume it's only called when changed
-
-    #     if not show:  # if fibsem tab is not chosen
-    #         # pause streams when not displayed
-    #         self.streambar_controller.pauseStreams()

@@ -1606,15 +1606,19 @@ class AutomatedMillingController:
         self._panel.gauge_automated_milling.Show()
         self._panel.btn_automated_milling_cancel.Enable()
         self._panel.btn_automated_milling_cancel.Show()
+        self._panel.lbl_milling_progress.SetLabel("Starting milling…")
         self._tab_data.main.is_acquiring.value = True
         self._tab_data.main.is_milling.value = True
 
+        monitor = getattr(self._tab, "fm_monitor_controller", None)
         self.automation_future: model.ProgressiveFuture = run_automated_milling(
                                     features=features,
                                     stage=stage,
                                     sem_stream=sem_stream,
                                     fib_stream=fib_stream,
                                     task_list=task_list,
+                                    on_feature_start=monitor.start_feature if monitor else None,
+                                    on_milling_step_done=monitor.save_step if monitor else None,
                                     )
 
         # link the milling gauge to the milling future
@@ -1637,6 +1641,7 @@ class AutomatedMillingController:
                 logging.info("Automated milling update: %s, %.1f s elapsed, %.1f s remaining",
                              future.msg, elapsed, remaining)
                 self._panel.txt_automated_milling_status.SetLabel(future.msg)
+                self._panel.lbl_milling_progress.SetLabel(future.msg)
 
             if hasattr(future, "current_feature"):
                 logging.debug(f"automated milling update: current feature is {future.current_feature.name.value}")
@@ -1698,4 +1703,5 @@ class AutomatedMillingController:
         if self.automation_future.cancel():
             self.automation_future.msg = "Canceling milling..."
             self._panel.txt_automated_milling_status.SetLabel(self.automation_future.msg)
+            self._panel.lbl_milling_progress.SetLabel(self.automation_future.msg)
             self._panel.btn_automated_milling_cancel.Disable()

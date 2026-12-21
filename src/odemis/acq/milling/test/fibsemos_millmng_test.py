@@ -27,6 +27,7 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Callable
 from unittest.mock import patch
 
 import odemis
@@ -154,14 +155,15 @@ class TestDemoFibsemOSMillingManager(TestFibsemOSMillingManager):
             self.manager.cancel(self.manager._future)
         self._wait_until_idle()
 
-    def _start_milling(self) -> model.ProgressiveFuture:
+    def _start_milling(self, on_stage_done: Callable[[str], None] | None = None) -> model.ProgressiveFuture:
         """Start the configured tasks through the real manager.
 
+        :param on_stage_done: Observer of successfully completed stages.
         :returns: Future associated with the milling run.
         """
         return self.manager.async_run(
             future=model.ProgressiveFuture(), tasks=self.tasks,
-            feature=self.feature, path=self.output_path)
+            feature=self.feature, path=self.output_path, on_stage_done=on_stage_done)
 
     def _wait_until_idle(self) -> None:
         """Wait briefly for the milling worker to finish its cleanup."""
@@ -182,8 +184,10 @@ class TestDemoFibsemOSMillingManager(TestFibsemOSMillingManager):
         """Complete every default task without aligning independent images."""
         original_state = capture_system_state()
         self.assertIsInstance(self.manager.microscope, self.demo_class)
-        self._start_milling().result(timeout=10)
+        completed = []
+        self._start_milling(completed.append).result(timeout=10)
         self.assertTrue(self.manager.milling_stages)
+        self.assertEqual(completed, [stage.name for stage in self.manager.milling_stages])
         self.assertTrue(all(not stage.alignment.enabled for stage in self.manager.milling_stages))
         self.assertTrue(all(task.milling.align.value for task in self.tasks))
         self.assertEqual(self.manager.microscope.get_milling_state().name, "IDLE")

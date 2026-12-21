@@ -29,7 +29,7 @@ from concurrent import futures
 from concurrent.futures import CancelledError
 from copy import deepcopy
 from inspect import signature
-from typing import TYPE_CHECKING, List, Optional, Tuple
+from typing import TYPE_CHECKING, Callable, List, Optional, Tuple
 
 from odemis import model
 from odemis.acq._futures import MillingFuture
@@ -589,6 +589,7 @@ class FibsemOSMillingTaskManager:
         # per-run state (set in async_run)
         self.milling_stages: List["FibsemMillingStage"] = []
         self._future: Optional[MillingFuture] = None
+        self._on_stage_done: Optional[Callable[[str], None]] = None
 
     def cancel(self, future: futures.Future) -> bool:
         """Request cancellation of the current milling run.
@@ -741,6 +742,8 @@ class FibsemOSMillingTaskManager:
                 self._run_stage(stage, restoration_state)
                 if self._stop_event.is_set():
                     raise CancelledError()
+                if self._on_stage_done is not None:
+                    self._on_stage_done(stage.name)
 
         except OperationCancelledError as exc:
             failed = True
@@ -766,13 +769,15 @@ class FibsemOSMillingTaskManager:
                   future: MillingFuture,
                   tasks: List[MillingTaskSettings],
                   feature: CryoFeature,
-                  path: Optional[str] = None) -> futures.Future:
+                  path: Optional[str] = None,
+                  on_stage_done: Optional[Callable[[str], None]] = None) -> futures.Future:
         """Prepare and start a milling run asynchronously (one run at a time).
 
         :param future: Future used to report progress, cancellation, and completion.
         :param tasks: Milling tasks to convert and execute in order.
         :param feature: Feature holding the reference image and recorded acquisition state.
         :param path: Output directory for milling images, defaulting to the current directory.
+        :param on_stage_done: Callback after each successfully completed stage.
         :returns: The supplied future associated with the milling run.
         :raises RuntimeError: Another milling run is already active.
         """
@@ -801,6 +806,7 @@ class FibsemOSMillingTaskManager:
             self.path = path
             self.feature = feature
             self._future = future
+            self._on_stage_done = on_stage_done
             self._future.running_subf = model.InstantaneousFuture()
             self._future.task_canceller = self.cancel
             # +30 s as estimate time only includes milling time, not current switching time, etc
@@ -814,15 +820,17 @@ class FibsemOSMillingTaskManager:
         return self._future
 
 
-def run_milling_tasks_fibsemos(tasks: List[MillingTaskSettings], feature: CryoFeature, path: Optional[str] = None) -> futures.Future:
+def run_milling_tasks_fibsemos(tasks: List[MillingTaskSettings], feature: CryoFeature, path: Optional[str] = None,
+                              on_stage_done: Optional[Callable[[str], None]] = None) -> futures.Future:
     """Run milling tasks asynchronously via fibsemOS.
 
     :param tasks: Milling tasks to execute (converted to fibsemOS stages and run in order).
     :param feature: Feature providing the in-memory reference image used for alignment.
-        Must have ``feature.reference_image`` set.
+        Must have feature.reference_image set.
     :param path: Directory where acquired reference images will be stored.
         Defaults to the current working directory.
-    :return: A progressive future for progress reporting and cancellation.
+    :param on_stage_done: Callback after each successfully completed stage.
+    :returns: A progressive future for progress reporting and cancellation.
     """
     global _persistent_millmng
 
@@ -830,4 +838,5 @@ def run_milling_tasks_fibsemos(tasks: List[MillingTaskSettings], feature: CryoFe
         _persistent_millmng = FibsemOSMillingTaskManager()
 
     future = MillingFuture()
-    return _persistent_millmng.async_run(future=future, tasks=tasks, feature=feature, path=path)
+    return _persistent_millmng.async_run(future=future, tasks=tasks, feature=feature, path=path,
+                                       on_stage_done=on_stage_done)

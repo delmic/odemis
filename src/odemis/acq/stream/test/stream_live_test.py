@@ -2,7 +2,7 @@
 """
 @author: Éric Piel
 
-Copyright © 2013-2025 Éric Piel, Delmic
+Copyright © 2013-2026 Éric Piel, Delmic
 
 This file is part of Odemis.
 
@@ -38,7 +38,7 @@ import numpy
 import odemis
 from odemis import model
 from odemis.acq import stream
-from odemis.driver import simcam
+from odemis.driver import simcam, simulated
 from odemis.util import testing
 
 
@@ -74,6 +74,84 @@ class FakeDetector(model.Detector):
         model.Detector.__init__(self, name, "fakedet", parent=None)
         self.data = model.DataFlow()
         self._shape = (2 ** 16,)
+
+
+class TestFluoMonitoring(unittest.TestCase):
+    """Verify raw fluorescence measurements with simulated optical components."""
+
+    def setUp(self) -> None:
+        """Create a real simulated camera, illuminator, and monitoring stream."""
+        self.camera = simcam.Camera("camera", "ccd", "andorcam2-fake-clara.tiff")
+        self.camera.updateMetadata({model.MD_OUT_WL: (500e-9, 550e-9)})
+        self.light = simulated.Light("light", "light", spectra=[(420e-9, 440e-9, 460e-9, 480e-9, 490e-9)])
+        self.monitor = stream.FluoMonitoringStream("FM", self.camera, self.camera.data, self.light, None)
+        self.addCleanup(self.camera.terminate)
+        self.addCleanup(self.light.terminate)
+
+    def _frame(self, date: float) -> model.DataArray:
+        """Create a known grayscale frame carrying an acquisition timestamp.
+
+        :param date: Acquisition time of the synthetic frame.
+        :returns: Raw frame with known spatially varying values.
+        """
+        return model.DataArray(numpy.arange(64, dtype=numpy.uint16).reshape(8, 8),
+                               {model.MD_ACQ_DATE: date, model.MD_PIXEL_SIZE: (1e-6, 1e-6)})
+
+    def test_raw_roi_mean_ignores_display_settings(self):
+        """Measure the selected raw pixels independently of contrast and tint."""
+        self.monitor.trackingRoi.value = (0, 0, 0.5, 0.5)
+        self.monitor._onNewData(self.camera.data, self._frame(100))
+        self.monitor.auto_bc.value = False
+        self.monitor.intensityRange.value = (0, 30)
+        self.monitor.tint.value = (255, 0, 0)
+        self.monitor._onNewData(self.camera.data, self._frame(101))
+        self.assertEqual(self.monitor.intensity.currentMean.value, self._frame(101)[:4, :4].mean())
+
+    def test_settings_changes_preserve_timestamped_history(self):
+        """Retain absolute times and older samples across camera and ROI changes."""
+        self.monitor._onNewData(self.camera.data, self._frame(100))
+        self.camera.exposureTime.value = 0.2
+        self.monitor.trackingRoi.value = (0, 0, 0.5, 0.5)
+        frame = self._frame(300)
+        frame.metadata[model.MD_EXP_TIME] = 0.2
+        self.monitor._onNewData(self.camera.data, frame)
+        self.monitor.intensity._updateImage()
+        numpy.testing.assert_allclose(self.monitor.intensity.image.value.metadata[model.MD_TIME_LIST], [100, 300])
+
+    def test_pause_keeps_live_image_updates(self):
+        """Pausing the trace still updates the camera stream's raw image."""
+        self.monitor._onNewData(self.camera.data, self._frame(100))
+        self.monitor.recording.value = False
+        self.monitor._onNewData(self.camera.data, self._frame(101))
+        self.monitor.intensity._updateImage()
+        self.assertEqual(self.monitor.raw[0].metadata[model.MD_ACQ_DATE], 101)
+        self.assertEqual(self.monitor.intensity.image.value.size, 1)
+
+    def test_sampling_rate_keeps_live_frames(self):
+        """Record at the selected rate while retaining every live camera frame."""
+        self.monitor.samplingRate.value = 2
+        for date in (100, 100.1, 100.5, 100.7, 101, 101.1):
+            self.monitor._onNewData(self.camera.data, self._frame(date))
+        self.monitor.intensity._updateImage()
+        numpy.testing.assert_allclose(self.monitor.intensity.image.value.metadata[model.MD_TIME_LIST],
+                                      [100, 100.5, 101])
+        self.assertEqual(self.monitor.raw[0].metadata[model.MD_ACQ_DATE], 101.1)
+
+    def test_sampling_limit_follows_camera_timing(self):
+        """Clamp a requested rate after a longer exposure reduces camera speed."""
+        self.monitor.samplingRate.value = 5
+        self.camera.exposureTime.value = 1
+        self.assertLessEqual(self.monitor.samplingRate.range[1], 1)
+        self.assertLessEqual(self.monitor.samplingRate.value, 1)
+
+    def test_clear_trace_resets_history(self):
+        """Clear the history explicitly and retain absolute time for later frames."""
+        self.monitor._onNewData(self.camera.data, self._frame(100))
+        self.monitor.intensity.reset()
+        self.assertEqual(self.monitor.intensity.image.value.size, 0)
+        self.monitor._onNewData(self.camera.data, self._frame(110))
+        self.monitor.intensity._updateImage()
+        numpy.testing.assert_allclose(self.monitor.intensity.image.value.metadata[model.MD_TIME_LIST], [110])
 
 
 class StreamTestCase(unittest.TestCase):

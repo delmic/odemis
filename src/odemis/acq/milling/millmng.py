@@ -100,6 +100,7 @@ def get_associated_tasks(wt: MillingWorkflowTask,
     return associated_tasks
 
 class AutomatedMillingManager(object):
+    """Run selected workflows and notify observers at feature and stage boundaries."""
 
     def __init__(self,
                  future: Future,
@@ -108,7 +109,20 @@ class AutomatedMillingManager(object):
                  sem_stream: SEMStream,
                  fib_stream: FIBStream,
                  task_list: List[MillingWorkflowTask],
-                 ):
+                 on_feature_start: Callable[[CryoFeature], None] | None = None,
+                 on_milling_step_done: Callable[[CryoFeature, str], None] | None = None,
+                 ) -> None:
+        """Create the worker and optional monitoring callbacks.
+
+        :param future: Future tracking workflow progress and cancellation.
+        :param features: Features selected for milling.
+        :param stage: Stage used to move between features.
+        :param sem_stream: SEM reference acquisition stream.
+        :param fib_stream: FIB reference acquisition stream.
+        :param task_list: Selected workflow groups.
+        :param on_feature_start: Callback before moving to each feature.
+        :param on_milling_step_done: Callback after each successfully completed milling stage.
+        """
 
         self.stage = stage
         self.sem_stream = sem_stream
@@ -116,6 +130,8 @@ class AutomatedMillingManager(object):
         self.ion_beam = fib_stream.emitter
         self.features = features
         self.task_list = task_list
+        self._on_feature_start = on_feature_start
+        self._on_milling_step_done = on_milling_step_done
         self._exporter = find_fittest_converter("filename.ome.tiff")
         self.pm = MicroscopePostureManager(model.getMicroscope())
         self._prefix: str = ""
@@ -195,6 +211,8 @@ class AutomatedMillingManager(object):
                 self._future.msg = f"{feature.name.value}: Starting {self.current_workflow}"
                 self._future.current_feature = feature
                 self._future.set_progress()
+                if self._on_feature_start is not None:
+                    self._on_feature_start(feature)
 
                 logging.info(f"Starting {self.current_workflow} for {feature.name.value}, status: {feature.status.value}")
 
@@ -269,7 +287,16 @@ class AutomatedMillingManager(object):
         self._future.msg = f"{feature.name.value}: Milling: {self.current_workflow}"
         self._future.set_progress()
 
-        self._run_subtask(run_milling_tasks_fibsemos, tasks=milling_tasks, feature=feature, path=feature.path)
+        def stage_done(name: str) -> None:
+            """Report a completed stage with its feature.
+
+            :param name: Name of the completed stage.
+            """
+            if self._on_milling_step_done is not None:
+                self._on_milling_step_done(feature, name)
+
+        self._run_subtask(run_milling_tasks_fibsemos, tasks=milling_tasks, feature=feature, path=feature.path,
+                          on_stage_done=stage_done)
 
     def _acquire_reference_images(self, feature: CryoFeature) -> None:
         """Acquire both reference images and propagate any partial acquisition error.
@@ -309,11 +336,19 @@ def run_automated_milling(features: List[CryoFeature],
                           sem_stream: SEMStream,
                           fib_stream: FIBStream,
                           task_list: List[MillingWorkflowTask],
+                          on_feature_start: Callable[[CryoFeature], None] | None = None,
+                          on_milling_step_done: Callable[[CryoFeature, str], None] | None = None,
                           ) -> Future:
-    """
-    Automatically mill and image a list of features.
+    """Automatically mill and image a list of features.
 
-    :return: ProgressiveFuture
+    :param features: Features selected for milling.
+    :param stage: Stage used to move between features.
+    :param sem_stream: SEM reference acquisition stream.
+    :param fib_stream: FIB reference acquisition stream.
+    :param task_list: Selected workflow groups.
+    :param on_feature_start: Callback before moving to each feature.
+    :param on_milling_step_done: Callback after each successfully completed milling stage.
+    :returns: Future tracking workflow progress and cancellation.
     :raises RuntimeError: if fibsemOS is not installed, as it is required for milling.
     """
     if not FIBSEMOS_INSTALLED:
@@ -329,6 +364,8 @@ def run_automated_milling(features: List[CryoFeature],
         fib_stream=fib_stream,
         task_list=task_list,
         features=features,
+        on_feature_start=on_feature_start,
+        on_milling_step_done=on_milling_step_done,
     )
     # add the ability of cancelling the future during execution
     future.task_canceller = amm.cancel
