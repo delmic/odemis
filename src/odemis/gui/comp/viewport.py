@@ -515,6 +515,14 @@ class MicroscopeViewport(ViewPort):
             except AttributeError:
                 hfov = fov_va.clip(hfov)
 
+            # Skip if the value is (almost) the same as the current one. This avoids
+            # needless hardware calls, and a feedback loop: the hardware might
+            # report a slightly different value (rounding), which comes back
+            # (asynchronously) as a mpp change, which would set the HFW again...
+            if util.almost_equal(hfov, fov_va.value, rtol=1e-6):
+                logging.debug("Hardware FoV already at %s, not updating it", fov_va.value)
+                return
+
             logging.debug("Setting hardware FoV to %s", hfov)
             # Disable temporarily setting mpp when HFW changes to avoid loops
             fov_va.unsubscribe(self._on_hw_fov_change)
