@@ -1,3 +1,22 @@
+odemis (3.9.2-1) focal; urgency=medium
+
+  * New version: 3.9.2
+  * Main bug fixes and improvements:
+    - GUI: fix error when a text field is destroyed while its selection is being updated
+    - METEOR: Odemis Advanced postures (milling, FIB imaging...) are not available with Odemis Basic
+    - METEOR: fix position of large images when a rotation or pixel size correction is applied
+    - METEOR: fix incorrect warning about FM/SEM posture rotation on Zeiss and JEOL
+    - METEOR Advanced: show the FM overview in the FIBSEM tab after acquiring it
+    - METEOR Advanced: allow batch acquisition in FIB view FM posture
+    - METEOR Advanced: trenching posture orientation is based on the milling posture
+    - METEOR Advanced: trenching posture only available with the waffle workflow licence
+    - SECOM: fix alignment tab not starting due to division by 0
+    - SPARC: more compact layout of the tunnel aligner controls in the alignment tab
+    - Chromatic correction plugin: avoid changing the GUI outside of the main thread
+    - Conda environment: add boto3 and restrict setuptools version
+
+ -- Éric Piel (Delmic) <piel@delmic.com>  Mon, 21 Dec 2026 12:30:00 +0100
+
 odemis (3.9.1-1) focal; urgency=medium
 
   * New version: 3.9.1
