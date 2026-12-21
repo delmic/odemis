@@ -219,6 +219,11 @@ class SpectrumArbitraryScanOrderPlugin(Plugin):
                     "label": "Scan strategy",
                     "tooltip": "Select the scan strategy to use",
                 }),
+                ("largeArea", {
+                    "control_type": odemis.gui.CONTROL_CHECK,
+                    "label": "Large area",
+                    "tooltip": "Use lens 2, to collect light from a larger area (~150 µm), at the cost of less signal.",
+                }),
                 ("wavelength", {
                     "tooltip": "Center wavelength of the spectrograph",
                     "control_type": odemis.gui.CONTROL_FLT,
@@ -278,6 +283,7 @@ class SpectrumArbitraryScanOrderPlugin(Plugin):
             detector,
             detector.data,
             main_data.ebeam,
+            l2=stctrl._get_lens2(detector),
             sstage=main_data.scan_stage,
             opm=main_data.opm,
             axis_map=axes,

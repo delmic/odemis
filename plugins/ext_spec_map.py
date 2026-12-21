@@ -109,11 +109,15 @@ class ExternalAcquisition:
         # Live spectrum stream, for controlling the camera settings, the
         # spectrograph axes, and repetition/pixel size info
         # TODO: use a fake emitter for the repetition/pixelsize
+        l2 = main_data.lens_switch
+        if not (l2 and "x" in l2.axes and main_data.opm and main_data.opm.affects(l2.name, spec.name)):
+            l2 = None
         self.stream = SpectrumSettingsStream(
             f"Spectrum with {spec.name}",
             spec,
             spec.data,
             main_data.ebeam,
+            l2=l2,
             hwdetvas=get_local_vas(spec, main_data.hw_settings_config),
             opm=main_data.opm,
         )
@@ -246,6 +250,9 @@ class ExternalAcquisition:
             wx.CallAfter(dlg.gauge_progress.Pulse)
             time.sleep(0.1)
 
+        # Spectral mode requires to explicity move lens 2 according to .largeArea
+        self.stream._link_large_area()
+
         # Prepare camera
         self.spectrometer.data.synchronizedOn(self.spectrometer.hardwareTrigger)
         self.spectrometer.dropOldFrames.value = False
@@ -285,6 +292,7 @@ class ExternalAcquisition:
             self.spectrometer.data.unsubscribe(self._on_spec_data)
             self.spectrometer.data.synchronizedOn(None)
             self.spectrometer.dropOldFrames.value = True  # revert to the default
+            self.stream._unlink_large_area()
 
         if specs:  # at least one data => build 3D spec
             if len(specs) < num_acqs:
