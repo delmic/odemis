@@ -32,6 +32,13 @@ case "$1" in
 		chmod 774 /etc/authbind/byport/23
 	fi
 
+    # Create the data sharing configuration file, only if it doesn't exist yet.
+    # It's not a conffile, so that the user edits are never questioned during an upgrade.
+    if [ ! -e "/etc/odemis/data_sharing.config" ]; then
+      mkdir -p /etc/odemis
+      install -m 644 /usr/share/odemis/data_sharing.config.default /etc/odemis/data_sharing.config
+    fi
+
     # Trigger udev after installing new rules
     udevadm trigger --subsystem-match=tty --action=change || true
   ;;
