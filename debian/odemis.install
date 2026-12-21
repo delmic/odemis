@@ -1,7 +1,12 @@
 install/linux/etc/logrotate.d/odemisd etc/logrotate.d/
 install/linux/etc/sudoers.d/odemis etc/sudoers.d/
 install/linux/usr/share/odemis/datacollector.key usr/share/odemis/
+install/linux/usr/share/odemis/telemetry-upload.key usr/share/odemis/
+install/linux/usr/lib/odemis/odemis-telemetry-upload.py usr/lib/odemis/
+install/linux/etc/systemd/journald@odemis-telemetry.conf etc/systemd/
+install/linux/etc/systemd/system/systemd-journald@odemis-telemetry.socket.d/odemis.conf etc/systemd/system/systemd-journald@odemis-telemetry.socket.d/
 install/linux/usr/share/odemis/data_sharing.config.default usr/share/odemis/
+install/linux/usr/share/odemis/telemetry_upload.config.default usr/share/odemis/
 install/linux/usr/share/bash-completion/completions/odemis-cli usr/share/bash-completion/completions/
 install/linux/usr/share/bash-completion/completions/odemis-convert usr/share/bash-completion/completions/
 install/linux/usr/share/fish/vendor_completions.d/odemis.fish usr/share/fish/vendor_completions.d/

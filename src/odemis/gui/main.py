@@ -44,6 +44,7 @@ from odemis.gui.cont import acquisition
 from odemis.gui.cont.menu import MenuController
 from odemis.gui.cont.temperature import TemperatureController
 from odemis.gui.util import call_in_wx_main
+from odemis.util import telemetry
 from odemis.util.datacollector import get_data_collector
 import sys
 import threading
@@ -80,6 +81,8 @@ class OdemisGUIApp(wx.App):
         self._menu_controller = None
         self._data_collector = get_data_collector()
         self.plugins = []  # List of instances of plugin.Plugins
+        # Last exception handled by excepthook(), to not report it twice
+        self._last_exception = None
 
         # User input devices
         self.dev_powermate = None
@@ -94,6 +97,10 @@ class OdemisGUIApp(wx.App):
         # ONLY CALL IT AT THE END OF :py:method:`__init__` BECAUSE OnInit will
         # be called
         # and it needs the attributes defined in this constructor!
+        # Change exception hook so unexpected exception get caught by the logger.
+        # Done before OnInit(), so that an exception during the initialisation is
+        # handled (and reported to the telemetry) only once.
+        sys.excepthook = self.excepthook
         wx.App.__init__(self, redirect=True)
 
         if file_name:
@@ -135,6 +142,10 @@ class OdemisGUIApp(wx.App):
                     sys.exit(1)
                 microscope = None
             else:
+                # Start a new session: drop any telemetry consent override left over from a
+                # previous GUI (eg, after a crash), as early as possible, and before the
+                # consent is shown to the user.
+                telemetry.reset_session_consent()
                 if microscope.role == "delphi":
                     gui.logo = img.getBitmap("logo_delphi.png")
                     gui.legend_logo = "legend_logo_delphi.png"
@@ -153,6 +164,10 @@ class OdemisGUIApp(wx.App):
             self.main_data = guimodel.CryoMainGUIData(microscope)
         else:
             self.main_data = guimodel.MainGUIData(microscope)
+
+        if not self.main_data.is_viewer:
+            telemetry.log_app_start("gui", self.main_data.role)
+
         # Load the main frame
         self.main_frame = MainFrame(None)
 
@@ -438,6 +453,11 @@ class OdemisGUIApp(wx.App):
         if not self.tab_controller.query_terminate():
             return
 
+        if not self.main_data.is_viewer:
+            telemetry.log_app_stop("gui", self.main_data.role)
+            # The session is over => back to the default consent
+            telemetry.reset_session_consent()
+
         for p in self.plugins:
             try:
                 p.terminate()
@@ -467,6 +487,12 @@ class OdemisGUIApp(wx.App):
         Note that exceptions caught and logged will appear in the text pane,
         but not cause it to pop-up (as this method will not be called).
         """
+        # An exception raised during the initialisation is first handled explicitly,
+        # and then passed again by wxPython => only handle it once.
+        if value is not None and value is self._last_exception:
+            return
+        self._last_exception = value
+
         # in case of error here, don't call again, it'd create infinite recursion
         if sys and traceback:
             sys.excepthook = sys.__excepthook__
@@ -479,7 +505,10 @@ class OdemisGUIApp(wx.App):
                 except AttributeError:
                     rmt_exc = ""
                 logging.error("".join(exc) + rmt_exc)
-
+                # logging.error() is called without the exception information, so the
+                # telemetry handler doesn't see it => explicitly record it (once).
+                if not isinstance(value, (KeyboardInterrupt, SystemExit)):
+                    telemetry.log_exception(etype, value, trace)  # never raises
             finally:
                 # put us back
                 sys.excepthook = self.excepthook
@@ -582,6 +611,8 @@ def main(args):
     loglev_names = [logging.WARNING, logging.INFO, logging.DEBUG]
     loglev = loglev_names[min(len(loglev_names) - 1, options.loglev)]
     log.init_logger(loglev, options.logtarget)
+    # Record the exceptions in the telemetry (if the user accepted it)
+    telemetry.log_exceptions()
 
     if 'linux' in sys.platform:
         # Set WM_CLASS on linux, needed to get connected to the right icon.
@@ -612,12 +643,12 @@ def main(args):
                       style=wx.OK | wx.ICON_ERROR)
         return 129
 
-    # Create application
+    # Create application. It changes the exception hook so unexpected exception get
+    # caught by the logger.
+    backup_excepthook = sys.excepthook
     app = OdemisGUIApp(standalone=options.standalone, file_name=options.file_name)
 
-    # Change exception hook so unexpected exception get caught by the logger,
-    # and warnings are shown as warnings in the log.
-    backup_excepthook, sys.excepthook = sys.excepthook, app.excepthook
+    # Warnings are shown as warnings in the log.
     warnings.showwarning = app.showwarning
 
     # Start the application

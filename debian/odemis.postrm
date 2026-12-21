@@ -4,13 +4,32 @@ set -e
 
 #DEBHELPER#
 
+if [ "$1" = "remove" ] || [ "$1" = "purge" ] ; then
+    # Stop the journald namespace of the telemetry (best effort). Done at "remove", as
+    # the socket drop-in (which contains the [Install] section) is gone at "purge".
+    if [ -d /run/systemd/system ]; then
+        systemctl disable --now systemd-journald@odemis-telemetry.socket > /dev/null 2>&1 || true
+        systemctl stop systemd-journald@odemis-telemetry.service > /dev/null 2>&1 || true
+    fi
+    rm -f /etc/systemd/system/sockets.target.wants/systemd-journald@odemis-telemetry.socket
+fi
+
 if [ "$1" = "purge" ] ; then
+    # Telemetry: files waiting for upload (state directory of odemis-telemetry-upload,
+    # which uses DynamicUser), and the journal of the events
+    rm -rf /var/lib/private/odemis-telemetry /var/lib/odemis-telemetry
+    rm -rf /var/log/journal/*.odemis-telemetry
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload > /dev/null 2>&1 || true
+    fi
+
     if [ -f "/etc/authbind/byport/23" ]; then
         rm -f /etc/authbind/byport/23
     fi
 
     # Created by postinst
     rm -f /etc/odemis/data_sharing.config
+    rm -f /etc/odemis/telemetry_upload.config
     rmdir --ignore-fail-on-non-empty /etc/odemis 2>/dev/null || true
 
     delgroup --quiet --system odemis > /dev/null || true
@@ -20,4 +39,3 @@ if [ "$1" = "purge" ] ; then
         rm -rf "$f"
     fi
 fi
-

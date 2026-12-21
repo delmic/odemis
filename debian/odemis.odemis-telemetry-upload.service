@@ -1,0 +1,21 @@
+# Export the new telemetry events from the journal (namespace odemis-telemetry), and upload
+# them to the Delmic S3 storage. Started daily by odemis-telemetry-upload.timer.
+# To use the test bucket, set "test = true" in /etc/odemis/telemetry_upload.config.
+[Unit]
+Description=Upload the Odemis telemetry events
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/lib/odemis/odemis-telemetry-upload.py
+# Throw-away user, allowed to read the journal
+DynamicUser=yes
+SupplementaryGroups=systemd-journal
+# Creates /var/lib/odemis-telemetry (for the cursor and the files waiting for upload),
+# owned by that user, and passes it as $STATE_DIRECTORY
+StateDirectory=odemis-telemetry
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

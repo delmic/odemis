@@ -78,6 +78,8 @@ Depends: ${shlibs:Depends},
          python3-shapely,
 # Needed for communicating with AWS S3
          python3-boto3,
+# Needed for compressing the telemetry files
+         zstd,
 Suggests: imagej
 Description: Open Delmic Microscope Software
  Odemis is the acquisition software for the Delmic microscopes. In particular,

@@ -35,6 +35,7 @@ from typing import Tuple, Optional, Dict, Any
 import numpy.ctypeslib
 
 from odemis import model, util
+from odemis.util import telemetry
 
 
 class TUCamError(IOError):
@@ -2329,6 +2330,8 @@ class TUCam(model.DigitalCamera):
         self.temperature._value = temp
         self.temperature.notify(self.temperature.value)
         logging.debug("Temperature of %s is %f°C", self.name, temp)
+        telemetry.log("hw_metric", component=self.name, role=self.role, property="temperature",
+                      value="%.1f" % (temp,), unit="C")
 
     # Wrappers to the actual DLL functions
     def _open_camera(self, device: Optional[str]):

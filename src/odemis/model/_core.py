@@ -29,7 +29,7 @@ from urllib.parse import quote
 import Pyro4
 from Pyro4.core import oneway
 
-from odemis.util import inspect_getmembers
+from odemis.util import inspect_getmembers, telemetry
 
 
 # Pyro4.config.COMMTIMEOUT = 30.0 # a bit of timeout
@@ -294,6 +294,10 @@ class Container(Pyro4.core.Daemon):
         name: name of the container (must be unique)
         """
         assert "/" not in name
+        # Record the exceptions in the telemetry (if enabled). It's only done once
+        # per process, so it's fine to call it for every container.
+        telemetry.log_exceptions()
+
         self._name = name
         # all the sockets are in the same directory so it's independent from the PWD
         self.ipc_name = BASE_DIRECTORY + "/" + quote(name) + ".ipc"
@@ -500,5 +504,11 @@ def _manageContainer(name, isready=None):
     logging.debug("Container %s runs in PID %d", name, os.getpid())
     if isready is not None:
         isready.set()
-    container.run()
+    try:
+        container.run()
+    except Exception:
+        # multiprocessing reports uncaught exceptions without going through
+        # sys.excepthook, so log it explicitly to have it recorded (in telemetry)
+        logging.exception("Container %s failed", name)
+        raise
     container.close()

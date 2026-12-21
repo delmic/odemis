@@ -41,6 +41,7 @@ import numpy
 
 from odemis import model, util
 from odemis.model import HwError, oneway
+from odemis.util import telemetry
 
 # USB IDs, used to locate the camera in the USB tree in case of issue.
 # Extend when new cameras are supported.
@@ -410,7 +411,7 @@ class AndorCam3(model.DigitalCamera):
         current_temp = self.GetFloat("SensorTemperature")
         self.temperature = model.FloatVA(current_temp, unit="°C", readonly=True)
         self._metadata[model.MD_SENSOR_TEMP] = current_temp
-        self.temp_timer = util.RepeatingTimer(5, self.updateTemperatureVA,
+        self.temp_timer = util.RepeatingTimer(10, self.updateTemperatureVA,
                                               "AndorCam3 temperature update")
         self.temp_timer.start()
 
@@ -1043,6 +1044,8 @@ class AndorCam3(model.DigitalCamera):
             else:
                 status_str = ""
             logging.debug("Temperature of %s is %.2f°C%s", self.name, temp, status_str)
+            telemetry.log("hw_metric", component=self.name, role=self.role, property="temperature",
+                          value="%.1f" % (temp,), unit="C")
         except ATError as exp:
             # This is a known error if the camera is turned off or disconnected.
             # We don't do anything, but at least we can hint the user something

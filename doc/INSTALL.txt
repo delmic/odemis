@@ -12,7 +12,7 @@ python3-libtiff python3-comedilib python3-h5py libtiff5-dev cython3 python3-pack
 python3-pkg-resources python3-netifaces python3-cairo python3-numpy python3-scipy \
 python3-decorator python3-xdg python3-suds python3-matplotlib python3-opencv \
 python3-wxgtk4.0 python3-serial python3-evdev python3-notify2 python3-psutil \
-python3-boto3 gnome-screenshot cgroup-tools authbind
+python3-boto3 gnome-screenshot cgroup-tools authbind zstd
 
 
 Some of these packages need newer version than what is available in the default
@@ -81,6 +81,7 @@ Create the global configuration files (only the first time, as this resets
 any existing settings):
 sudo mkdir -p /etc/odemis
 sudo install -m 644 /usr/share/odemis/data_sharing.config.default /etc/odemis/data_sharing.config
+sudo install -m 644 /usr/share/odemis/telemetry_upload.config.default /etc/odemis/telemetry_upload.config
 
 To get the fluorophores database (for the SECOM/DELPHI), you can run this command:
 ./util/getfluodb.py
@@ -113,3 +114,35 @@ To avoid entering the password when starting and stopping the backend, sudo is u
 To allow users to completely avoid typing a password, you can copy the sudoers file:
 sudo install -m 0440 install/linux/etc/sudoers.d/odemis /etc/sudoers.d/odemis
 
+
+= Telemetry =
+Follow these instructions to set up the fleet telemetry manually.
+See doc/develop/telemetry.rst for details.
+
+Create the journald namespace storing the events, and start it:
+sudo install -m 644 install/linux/etc/systemd/journald@odemis-telemetry.conf /etc/systemd/
+sudo install -D -m 644 install/linux/etc/systemd/system/systemd-journald@odemis-telemetry.socket.d/odemis.conf /etc/systemd/system/systemd-journald@odemis-telemetry.socket.d/odemis.conf
+sudo systemctl daemon-reload
+sudo systemctl enable --now systemd-journald@odemis-telemetry.socket
+
+To enable telemetry, set "telemetry = true" in /etc/odemis/data_sharing.config:
+sudo sed -i 's/^telemetry *=.*/telemetry = true/' /etc/odemis/data_sharing.config
+
+On a development or test computer, always upload to the test storage, by setting
+"test = true" in /etc/odemis/telemetry_upload.config:
+sudo sed -i 's/^test *=.*/test = true/' /etc/odemis/telemetry_upload.config
+
+Install the upload script, its S3 credentials, and the daily systemd timer. The
+credentials file (telemetry-upload.key) is not in the git repository: ask for it, and
+copy it to install/linux/usr/share/odemis/ first.
+sudo install -D -m 755 install/linux/usr/lib/odemis/odemis-telemetry-upload.py /usr/lib/odemis/odemis-telemetry-upload.py
+sudo install -m 644 install/linux/usr/share/odemis/telemetry-upload.key /usr/share/odemis/
+sudo install -m 644 debian/odemis.odemis-telemetry-upload.service /etc/systemd/system/odemis-telemetry-upload.service
+sudo install -m 644 debian/odemis.odemis-telemetry-upload.timer /etc/systemd/system/odemis-telemetry-upload.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now odemis-telemetry-upload.timer
+
+To check that the events are recorded (after starting Odemis), and run the upload immediately:
+journalctl --namespace odemis-telemetry -f
+sudo systemctl start odemis-telemetry-upload.service
+journalctl -u odemis-telemetry-upload.service

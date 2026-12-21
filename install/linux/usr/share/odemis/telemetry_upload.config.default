@@ -1,0 +1,5 @@
+# Configuration of the upload of the Odemis telemetry to Delmic (odemis-telemetry-upload).
+
+[general]
+# Upload to the test storage, instead of the production one (true / false).
+test = false

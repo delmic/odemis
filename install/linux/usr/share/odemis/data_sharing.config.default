@@ -5,3 +5,5 @@
 [general]
 # Organization accepts sharing acquisition-related data and interaction logs with Delmic (true / false).
 acquisition_analytics = false
+# Organization accepts sharing basic operational status (telemetry) with Delmic (true / false).
+telemetry = false

@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily upload of the Odemis telemetry events
+
+[Timer]
+OnCalendar=daily
+# Run at the next boot if the computer was off at the scheduled time
+Persistent=true
+# Spread the load on the server when many computers upload
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

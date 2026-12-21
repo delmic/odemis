@@ -29,9 +29,10 @@ from odemis.gui.model import TabName, CHAMBER_VACUUM, CHAMBER_UNKNOWN
 from odemis.gui.model.dye import DyeDatabase
 from odemis.gui.model.main_gui_data import MainGUIData
 from odemis.gui.util import call_in_wx_main
-from odemis.gui.win.data_sharing_dialog import DataSharingDialog
+from odemis.gui.win.data_sharing_dialog import (DataSharingDialog, get_consent_status,
+                                                 has_acquisition_analytics)
 from odemis.util.datacollector import DataCollector
-from odemis.util import driver
+from odemis.util import driver, telemetry
 import os
 import subprocess
 import sys
@@ -142,8 +143,13 @@ class MenuController(object):
             menu_dev = main_frame.menu_item_edit_meteor_calibration.GetMenu()
             menu_dev.Delete(main_frame.menu_item_edit_meteor_calibration)
 
-        # /Help/Data sharing
-        if main_data.role in ["meteor", "mimas"]:
+        # /Help/Data sharing: telemetry for all microscopes, acquisition analytics only
+        # on the microscopes supporting it. Nothing in viewer mode.
+        if not main_data.is_viewer:
+            if not has_acquisition_analytics(main_data.role):
+                menu = main_frame.menu_item_data_sharing_status.GetMenu()
+                menu.Delete(main_frame.menu_item_data_sharing_status)
+                main_frame.menu_item_data_sharing_status = None
             self._update_data_sharing_status()
             main_frame.Bind(wx.EVT_MENU, self._on_change_data_sharing,
                             id=main_frame.menu_item_data_sharing_change.GetId())
@@ -179,19 +185,15 @@ class MenuController(object):
             menu.Remove(main_frame.menu_item_show_correlation)
             main_frame.menu_item_show_correlation.Destroy()
 
-    def _get_data_sharing_status(self) -> str:
-        """
-        :returns: the status of the acquisition analytics, as shown in the menu
-        """
-        current = self._data_collector.get_consent()
-        default = self._data_collector.get_consent_default()
-        state = "Enabled" if current else "Disabled"
-        return state if current == default else state + " for the session"
-
     def _update_data_sharing_status(self) -> None:
-        """Update the label of the data sharing status menu item."""
-        self._main_frame.menu_item_data_sharing_status.SetItemLabel(
-            "Acquisition analytics: " + self._get_data_sharing_status())
+        """Update the labels of the data sharing status menu items."""
+        self._main_frame.menu_item_telemetry_status.SetItemLabel(
+            "Telemetry: " + get_consent_status(telemetry.get_consent(),
+                                               telemetry.get_consent_default()))
+        if self._main_frame.menu_item_data_sharing_status is not None:
+            self._main_frame.menu_item_data_sharing_status.SetItemLabel(
+                "Acquisition analytics: " + get_consent_status(self._data_collector.get_consent(),
+                                                               self._data_collector.get_consent_default()))
 
     @call_in_wx_main
     def _on_change_data_sharing(self, evt) -> None:

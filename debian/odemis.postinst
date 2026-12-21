@@ -38,6 +38,22 @@ case "$1" in
       mkdir -p /etc/odemis
       install -m 644 /usr/share/odemis/data_sharing.config.default /etc/odemis/data_sharing.config
     fi
+    # Same for the configuration of the telemetry upload
+    if [ ! -e "/etc/odemis/telemetry_upload.config" ]; then
+      mkdir -p /etc/odemis
+      install -m 644 /usr/share/odemis/telemetry_upload.config.default /etc/odemis/telemetry_upload.config
+    fi
+
+    # Start the journald namespace storing the telemetry events, now and at every boot.
+    # (The socket is an instance of the systemd template systemd-journald@.socket, with a
+    # drop-in from this package, so dh_installsystemd cannot handle it.)
+    # Must be done after creating the odemis group, which owns the socket.
+    if [ -d /run/systemd/system ]; then
+      systemctl daemon-reload || true
+      systemctl enable --now systemd-journald@odemis-telemetry.socket || true
+    else  # Not running systemd (eg, chroot): only enable it
+      systemctl enable systemd-journald@odemis-telemetry.socket || true
+    fi
 
     # Trigger udev after installing new rules
     udevadm trigger --subsystem-match=tty --action=change || true

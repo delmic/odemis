@@ -49,10 +49,11 @@ jobs:
           apt-get install -y devscripts equivs
           mk-build-deps -i -r -t "apt-get -y --no-install-recommends" debian/control
 
-    - name: Make a fake datacollector key
+    - name: Make fake S3 keys (datacollector and telemetry)
       run: |
         mkdir -p install/linux/usr/share/odemis
         printf '{ "access_key": "FAKE_BUILD_KEY", "secret_key": "FAKE_BUILD_SECRET" }\n' > install/linux/usr/share/odemis/datacollector.key
+        printf '{ "access_key": "FAKE_BUILD_KEY", "secret_key": "FAKE_BUILD_SECRET" }\n' > install/linux/usr/share/odemis/telemetry-upload.key
 
     - name: Build Debian package
       run: |

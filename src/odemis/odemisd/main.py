@@ -33,6 +33,7 @@ import time
 from concurrent import futures
 from logging import FileHandler
 from logging.handlers import WatchedFileHandler
+from typing import Optional
 
 import yaml
 
@@ -41,6 +42,7 @@ from odemis import model
 from odemis.model import ST_STARTING, ST_UNLOADED
 from odemis.odemisd import modelgen
 from odemis.odemisd.mdupdater import MetadataUpdater
+from odemis.util import telemetry
 from odemis.util.conversion import YamlExtraDumper
 from odemis.util.driver import (BACKEND_DEAD, BACKEND_RUNNING,
                                 BACKEND_STARTING, BACKEND_STOPPED,
@@ -82,6 +84,8 @@ class BackendContainer(model.Container):
         self._inst_thread = None # thread running the component instantiation
         self._must_stop = threading.Event()
         self._dry_run = dry_run
+        # Role of the microscope, as reported to the telemetry (None until the backend is started)
+        self._telemetry_role: Optional[str] = None
         # TODO: have an argument to ask for disabling parallel start? same as create_sub_containers?
 
         # parse the instantiation file
@@ -191,6 +195,8 @@ class BackendContainer(model.Container):
             logging.info("model has been successfully validated, exiting")
             return    # everything went fine
 
+        self._log_telemetry_start(mic)
+
         # Start the metadata update
         # TODO: upgrade metadata updater to support online changes
         self._mdupdater = self.instantiate(MetadataUpdater,
@@ -205,6 +211,32 @@ class BackendContainer(model.Container):
 
         # From now on, we'll really listen to external calls
         super(BackendContainer, self).run()
+
+    def _log_telemetry_start(self, mic: model.HwComponent) -> None:
+        """
+        Record the telemetry events related to the start of the backend: the versions of the
+        software, and the start of the backend. It never raises an exception.
+        :param mic: the root component (microscope).
+        """
+        try:
+            telemetry.log_versions()
+            self._telemetry_role = str(mic.role)
+            telemetry.log_app_start("backend", self._telemetry_role)
+        except Exception:
+            logging.warning("Failed to record backend start in telemetry", exc_info=True)
+
+    def _log_telemetry_stop(self) -> None:
+        """
+        Record the telemetry event related to the end of the backend, if its start was recorded.
+        It never raises an exception.
+        """
+        if self._telemetry_role is None:
+            return
+        try:
+            telemetry.log_app_stop("backend", self._telemetry_role)
+            self._telemetry_role = None
+        except Exception:
+            logging.warning("Failed to record backend stop in telemetry", exc_info=True)
 
     def _instantiate_all(self):
         """
@@ -500,6 +532,8 @@ class BackendContainer(model.Container):
             mic.terminate()
         except Exception:
             logging.warning("Failed to terminate root", exc_info=True)
+
+        self._log_telemetry_stop()
 
         # end ourself
         model.Container.terminate(self)
