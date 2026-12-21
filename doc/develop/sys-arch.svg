@@ -1,26 +1,26 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   xmlns:dc="http://purl.org/dc/elements/1.1/"
-   xmlns:cc="http://creativecommons.org/ns#"
-   xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
-   xmlns:svg="http://www.w3.org/2000/svg"
-   xmlns="http://www.w3.org/2000/svg"
-   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
-   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    version="1.2"
-   viewBox="0 0 2742.6284 1622.8247"
+   viewBox="0 0 2748.5373 2069.2778"
    preserveAspectRatio="xMidYMid"
    clip-path="url(#presentation_clip_path)"
    xml:space="preserve"
    id="svg3821"
-   inkscape:version="0.48.3.1 r9886"
-   width="100%"
-   height="100%"
+   inkscape:version="1.2.2 (b0a8486541, 2022-12-01)"
+   width="2748.5374"
+   height="2069.2778"
    sodipodi:docname="sys-arch.svg"
-   style="fill-rule:evenodd;stroke-width:28.22200012;stroke-linejoin:round"><metadata
+   style="fill-rule:evenodd;stroke-width:28.22200012;stroke-linejoin:round"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg"
+   xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+   xmlns:cc="http://creativecommons.org/ns#"
+   xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata
    id="metadata4587"><rdf:RDF><cc:Work
        rdf:about=""><dc:format>image/svg+xml</dc:format><dc:type
-         rdf:resource="http://purl.org/dc/dcmitype/StillImage" /></cc:Work></rdf:RDF></metadata><sodipodi:namedview
+         rdf:resource="http://purl.org/dc/dcmitype/StillImage" /><dc:title /></cc:Work></rdf:RDF></metadata><sodipodi:namedview
    pagecolor="#ffffff"
    bordercolor="#666666"
    borderopacity="1"
@@ -29,21 +29,24 @@
    guidetolerance="10"
    inkscape:pageopacity="0"
    inkscape:pageshadow="2"
-   inkscape:window-width="1920"
-   inkscape:window-height="1176"
+   inkscape:window-width="2560"
+   inkscape:window-height="1368"
    id="namedview4585"
    showgrid="false"
    fit-margin-top="0"
    fit-margin-left="0"
    fit-margin-right="0"
    fit-margin-bottom="0"
-   inkscape:zoom="0.63407958"
-   inkscape:cx="1371.3142"
-   inkscape:cy="811.41235"
+   inkscape:zoom="0.33342295"
+   inkscape:cx="890.76052"
+   inkscape:cy="982.23593"
    inkscape:window-x="0"
-   inkscape:window-y="24"
+   inkscape:window-y="0"
    inkscape:window-maximized="1"
-   inkscape:current-layer="g3965" />
+   inkscape:current-layer="svg3821"
+   inkscape:showpageshadow="2"
+   inkscape:pagecheckerboard="0"
+   inkscape:deskcolor="#d1d1d1" />
  <defs
    id="defs3823">
   
@@ -83,7 +86,45 @@
    
    
    
-  </defs>
+  
+    
+   
+     
+     
+     
+    
+      
+      
+     
+       
+
+       
+
+       
+
+       
+
+       
+
+       
+
+       
+
+
+    
+   
+     
+    
+    
+   
+      
+      
+     
+
+     
+     
+     
+    </defs>
  <defs
    id="defs3828">
   <font
@@ -313,128 +354,182 @@
   </font>
  </defs>
  
- <g
-   style="visibility:visible"
-   class="com.sun.star.drawing.CustomShape"
-   id="g3925"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
-    <g
-   id="g3927">
-     <path
-   d="m 25185,18200 -2400,0 0,-15600 4800,0 0,15600 -2400,0 z"
+ <rect
+   style="opacity:1;fill:#e6f2f1;fill-opacity:1;fill-rule:evenodd;stroke:#004a4a;stroke-width:3;stroke-linecap:butt;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
+   id="rect1774"
+   width="1199.9235"
+   height="1941.5117"
+   x="943.76788"
+   y="126.26602" /><path
+   d="M 2493.397,2061.794 H 2244.1825 V 5.925959 h 498.429 V 2061.794 Z"
    id="path3929"
    inkscape:connector-curvature="0"
-   style="fill:#e6ff00;fill-opacity:0.50199998;stroke:#ffffff;stroke-opacity:0.50199998" />
-     <rect
-   x="22785"
-   y="2600"
-   width="4801"
-   height="15601"
-   id="rect3931"
-   style="fill:none;stroke:none" />
-     <g
-   font-size="635px"
-   font-style="normal"
-   font-weight="400"
-   id="g3933"
-   style="font-size:635px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
-      
-      <rect
-   x="22785"
-   y="2600"
-   width="4801"
-   height="15601"
-   id="rect3953"
-   style="fill:none;stroke:none" />
-     <text
+   style="visibility:visible;fill:#e6ff00;fill-opacity:0.50199998;stroke:#ffffff;stroke-width:3.30144548;stroke-opacity:0.50199998" /><text
    xml:space="preserve"
-   style="font-size:494px;font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;line-height:125%;letter-spacing:0px;word-spacing:0px;fill:#000000;fill-opacity:1;fill-rule:evenodd;stroke:none;visibility:visible;font-family:Sans;-inkscape-font-specification:Sans"
-   x="22912.471"
-   y="3339.9985"
-   id="text3351-6"
-   sodipodi:linespacing="125%"><tspan
-     sodipodi:role="line"
-     id="tspan3353-2"
-     x="22912.471"
-     y="3339.9985"
-     style="font-size:600px">Front-end</tspan></text>
-</g>
-    </g>
-   </g><g
-   style="visibility:visible"
-   class="com.sun.star.drawing.CustomShape"
-   id="g3955"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
-    <g
-   id="g3957">
-     <path
-   d="m 10283,2700 11542,0 0,15401 -11542,0 0,-15401 0,0 z m 0,0 0,0 z m 11543,15401 0,0 z"
-   id="path3959"
-   inkscape:connector-curvature="0"
-   style="fill:#cfe7e5;fill-opacity:0.50199998;stroke:#ffffff;stroke-opacity:0.50199998" />
-     <path
-   d="m 10283,2700 11542,0 0,15401 -11542,0 0,-15401 0,0"
-   id="path3961"
-   inkscape:connector-curvature="0"
-   style="fill:none;stroke:#004a4a" />
-     <g
-   font-size="635px"
-   font-style="normal"
-   font-weight="400"
-   id="g3963"
-   style="font-size:635px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
-      <g
-   id="g3965"
-   style="fill:#3c3c3c;stroke:none">
-       
-
-       
-
-       
-
-       
-
-       
-
-       
-
-       
-<text
-   xml:space="preserve"
-   style="font-size:494px;font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;line-height:125%;letter-spacing:0px;word-spacing:0px;fill:#000000;fill-opacity:1;stroke:none;font-family:Sans;-inkscape-font-specification:Sans"
-   x="10485.127"
-   y="3378.1035"
-   id="text3351"
-   sodipodi:linespacing="125%"><tspan
+   style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:65.938px;line-height:0%;font-family:sans-serif;-inkscape-font-specification:Sans;letter-spacing:0px;word-spacing:0px;visibility:visible;fill:#000000;fill-opacity:1;stroke:none;stroke-width:2.93055"
+   x="1473.2588"
+   y="68.945686"
+   id="text3351"><tspan
      sodipodi:role="line"
      id="tspan3353"
-     x="10485.127"
-     y="3378.1035"
-     style="font-size:600px">Back-end</tspan></text>
-</g>
-      <rect
-   x="10283"
-   y="2700"
-   width="11543"
-   height="15401"
+     x="1473.2588"
+     y="68.945686"
+     style="font-size:62.3036px;line-height:1.25;font-family:sans-serif;stroke-width:2.93055">Back-end</tspan></text>
+<g
+   style="font-style:normal;font-weight:400;font-size:635px;font-family:'Ubuntu embedded';visibility:visible;fill:#3c3c3c;fill-rule:evenodd;stroke:none;stroke-width:28.22200012;stroke-linejoin:round"
+   class="com.sun.star.drawing.CustomShape"
+   id="g4083-2"
+   transform="matrix(0.10383937,0,0,0.10383937,-123.24581,194.02563)"><g
+     id="g4085-5"><path
+       d="m 1201,15026 h 2985 v 2449 H 1201 Z m 0,0 z m 2985,2449 z"
+       id="path4087-3"
+       inkscape:connector-curvature="0"
+       style="fill:#ffcc99;stroke:none" /><path
+       d="m 1201,15026 h 2985 v 2449 H 1201 v -2449 0"
+       id="path4089-4"
+       inkscape:connector-curvature="0"
+       style="fill:none;stroke:#004a4a" /><g
+       font-size="494px"
+       font-style="normal"
+       font-weight="400"
+       id="g4091-9"
+       style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'"><g
+         id="g4093-0"
+         style="fill:#3c3c3c;stroke:none"><text
+   x="2052"
+   y="16156"
+   id="text4095-2"
+   style="line-height:0%">H</text>
+<text
+   x="2399"
+   y="16156"
+   id="text4097-0"
+   style="line-height:0%">W</text>
+<text
+   x="2861"
+   y="16156"
+   id="text4099-1"
+   style="line-height:0%" />
+<text
+   x="2975"
+   y="16156"
+   id="text4101-9"
+   style="line-height:0%">N</text>
+</g><g
+         id="g4103-6"
+         style="fill:#3c3c3c;stroke:none"><text
+   x="2446"
+   y="16711"
+   id="text4105-2"
+   style="line-height:0%">…</text>
+</g><rect
+         x="1201"
+         y="15026"
+         width="2985"
+         height="2449"
+         id="rect4107-1"
+         style="fill:none;stroke:none" /></g></g></g><g
+   style="font-style:normal;font-weight:400;font-size:635px;font-family:'Ubuntu embedded';visibility:visible;fill:#3c3c3c;fill-rule:evenodd;stroke:none;stroke-width:28.22200012;stroke-linejoin:round"
+   class="com.sun.star.drawing.CustomShape"
+   id="g4327-2"
+   transform="matrix(0.10383937,0,0,0.10383937,-123.24581,194.02563)"><g
+     id="g4329-0"><path
+       d="m 11621,15196 h 4823 v 1908 h -4823 z m 0,0 z m 4824,1909 z"
+       id="path4331-7"
+       inkscape:connector-curvature="0"
+       style="fill:#cfe7f5;stroke:none" /><path
+       d="m 11621,15196 h 4823 v 1908 h -4823 v -1908 0"
+       id="path4333-3"
+       inkscape:connector-curvature="0"
+       style="fill:none;stroke:#004a4a" /><g
+       font-size="494px"
+       font-style="normal"
+       font-weight="400"
+       id="g4335-1"
+       style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'"><g
+         id="g4337-1"
+         style="fill:#3c3c3c;stroke:none"><text
+   x="11635"
+   y="16056"
+   id="text4339-9"
+   style="line-height:0%">D</text>
+<text
+   x="11986"
+   y="16056"
+   id="text4341-0"
+   style="line-height:0%">r</text>
+<text
+   x="12177"
+   y="16056"
+   id="text4343-5"
+   style="line-height:0%">i</text>
+<text
+   x="12304"
+   y="16056"
+   id="text4345-6"
+   style="line-height:0%">v</text>
+<text
+   x="12545"
+   y="16056"
+   id="text4347-7"
+   style="line-height:0%">e</text>
+<text
+   x="12820"
+   y="16056"
+   id="text4349-7"
+   style="line-height:0%">r</text>
+<text
+   x="13011"
+   y="16056"
+   id="text4351-4"
+   style="line-height:0%" />
+<text
+   x="13125"
+   y="16056"
+   id="text4353-0"
+   style="line-height:0%">X</text>
+</g><g
+         id="g4355-6"
+         style="fill:#3c3c3c;stroke:none"><text
+   x="11635"
+   y="16611"
+   id="text4357-4"
+   style="line-height:0%">…</text>
+</g><rect
+         x="11622"
+         y="15196"
+         width="4824"
+         height="1909"
+         id="rect4359-7"
+         style="fill:none;stroke:none" /></g></g></g><g
+   style="font-style:normal;font-weight:400;font-size:635px;font-family:'Ubuntu embedded';visibility:visible;fill:#3c3c3c;fill-rule:evenodd;stroke:none;stroke-width:28.22200012;stroke-linejoin:round"
+   class="com.sun.star.drawing.LineShape"
+   id="g4429-4"
+   transform="matrix(0.10383937,0,0,0.10383937,-123.24581,194.02563)"><g
+     id="g4431-8"><path
+       d="M 11622,16345 H 4185"
+       id="path4433-5"
+       inkscape:connector-curvature="0"
+       style="fill:none;stroke:#004a4a" /></g></g><rect
+   style="font-style:normal;font-weight:400;font-size:635px;font-family:'Ubuntu embedded';visibility:visible;fill:none;stroke:none;stroke-width:2.93055463"
    id="rect3981"
-   style="fill:none;stroke:none" />
-     </g>
-    </g>
-   </g><g
+   height="1599.2301"
+   width="1198.6178"
+   y="11.849215"
+   x="950.44336" /><g
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
    id="g3983"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g3985">
      <path
-   d="m 1201,4100 2985,0 0,2340 -2985,0 0,-2340 0,0 z m 0,0 0,0 z m 2985,2340 0,0 z"
+   d="M 1201,4100 H 4186 V 6440 H 1201 Z m 0,0 z m 2985,2340 z"
    id="path3987"
    inkscape:connector-curvature="0"
    style="fill:#ffcc99;stroke:none" />
      <path
-   d="m 1201,4100 2985,0 0,2340 -2985,0 0,-2340 0,0"
+   d="M 1201,4100 H 4186 V 6440 H 1201 v -2340 0"
    id="path3989"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -443,70 +538,8 @@
    font-style="normal"
    font-weight="400"
    id="g3991"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
-      <g
-   id="g3993"
-   style="fill:#3c3c3c;stroke:none">
-       <text
-   x="1461"
-   y="5453"
-   id="text3995">F</text>
-
-
-       <text
-   x="1728"
-   y="5453"
-   id="text3997">E</text>
-
-
-       <text
-   x="2011"
-   y="5453"
-   id="text3999">I</text>
-
-
-       <text
-   x="2143"
-   y="5453"
-   id="text4001"> </text>
-
-
-       <text
-   x="2257"
-   y="5453"
-   id="text4003">Q</text>
-
-
-       <text
-   x="2642"
-   y="5453"
-   id="text4005">u</text>
-
-
-       <text
-   x="2926"
-   y="5453"
-   id="text4007">a</text>
-
-
-       <text
-   x="3184"
-   y="5453"
-   id="text4009">n</text>
-
-
-       <text
-   x="3468"
-   y="5453"
-   id="text4011">t</text>
-
-
-       <text
-   x="3667"
-   y="5453"
-   id="text4013">a</text>
-
-</g>
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
+      
       <rect
    x="1201"
    y="4101"
@@ -515,21 +548,32 @@
    id="rect4015"
    style="fill:none;stroke:none" />
      </g>
-    </g>
+    <text
+   xml:space="preserve"
+   style="font-style:normal;font-variant:normal;font-weight:bold;font-stretch:normal;font-size:48px;line-height:125%;font-family:sans-serif;-inkscape-font-specification:'sans-serif Bold';font-variant-ligatures:normal;font-variant-position:normal;font-variant-caps:normal;font-variant-numeric:normal;font-variant-alternates:normal;font-variant-east-asian:normal;font-feature-settings:normal;font-variation-settings:normal;text-indent:0;text-align:start;text-decoration-line:none;text-decoration-style:solid;text-decoration-color:#000000;letter-spacing:normal;word-spacing:normal;text-transform:none;writing-mode:lr-tb;direction:ltr;text-orientation:mixed;dominant-baseline:auto;baseline-shift:baseline;text-anchor:start;white-space:normal;shape-padding:0;shape-margin:0;inline-size:0;opacity:1;vector-effect:none;fill:#3c3c3c;fill-opacity:1;stroke:none;stroke-width:5;stroke-linecap:square;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:0.507932;-inkscape-stroke:none;paint-order:stroke fill markers;stop-color:#000000;stop-opacity:1"
+   x="31.233433"
+   y="334.53799"
+   id="text594"
+   transform="matrix(9.6302587,0,0,9.6302587,1129.984,2200.679)"><tspan
+     sodipodi:role="line"
+     id="tspan592"
+     x="31.233433"
+     y="334.53799"
+     style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:48px;font-family:sans-serif;-inkscape-font-specification:sans-serif;fill:#3c3c3c">TFS Quanta</tspan></text></g>
    </g><g
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
    id="g4017"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4019">
      <path
-   d="m 1201,11563 2985,0 0,2268 -2985,0 0,-2268 0,0 z m 0,0 0,0 z m 2985,2269 0,0 z"
+   d="m 1201,11563 h 2985 v 2268 H 1201 Z m 0,0 z m 2985,2269 z"
    id="path4021"
    inkscape:connector-curvature="0"
    style="fill:#ffcc99;stroke:none" />
      <path
-   d="m 1201,11563 2985,0 0,2268 -2985,0 0,-2268 0,0"
+   d="m 1201,11563 h 2985 v 2268 H 1201 v -2268 0"
    id="path4023"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -538,56 +582,72 @@
    font-style="normal"
    font-weight="400"
    id="g4025"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4027"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="1779"
    y="12881"
-   id="text4029">P</text>
+   id="text4029"
+   style="line-height:0%">P</text>
+
 
 
        <text
    x="2080"
    y="12881"
-   id="text4031">I</text>
+   id="text4031"
+   style="line-height:0%">I</text>
+
 
 
        <text
    x="2211"
    y="12881"
-   id="text4033"> </text>
+   id="text4033"
+   style="line-height:0%"> </text>
+
 
 
        <text
    x="2325"
    y="12881"
-   id="text4035">S</text>
+   id="text4035"
+   style="line-height:0%">S</text>
+
 
 
        <text
    x="2588"
    y="12881"
-   id="text4037">t</text>
+   id="text4037"
+   style="line-height:0%">t</text>
+
 
 
        <text
    x="2787"
    y="12881"
-   id="text4039">a</text>
+   id="text4039"
+   style="line-height:0%">a</text>
+
 
 
        <text
    x="3045"
    y="12881"
-   id="text4041">g</text>
+   id="text4041"
+   style="line-height:0%">g</text>
+
 
 
        <text
    x="3333"
    y="12881"
-   id="text4043">e</text>
+   id="text4043"
+   style="line-height:0%">e</text>
+
 
 </g>
       <rect
@@ -603,16 +663,16 @@
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
    id="g4047"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4049">
      <path
-   d="m 1201,7693 2985,0 0,2707 -2985,0 0,-2707 0,0 z m 0,0 0,0 z m 2985,2707 0,0 z"
+   d="m 1201,7693 h 2985 v 2707 H 1201 Z m 0,0 z m 2985,2707 z"
    id="path4051"
    inkscape:connector-curvature="0"
    style="fill:#ffcc99;stroke:none" />
      <path
-   d="m 1201,7693 2985,0 0,2707 -2985,0 0,-2707 0,0"
+   d="m 1201,7693 h 2985 v 2707 H 1201 v -2707 0"
    id="path4053"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -621,74 +681,96 @@
    font-style="normal"
    font-weight="400"
    id="g4055"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4057"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="1366"
    y="9230"
-   id="text4059">A</text>
+   id="text4059"
+   style="line-height:0%">A</text>
+
 
 
        <text
    x="1696"
    y="9230"
-   id="text4061">n</text>
+   id="text4061"
+   style="line-height:0%">n</text>
+
 
 
        <text
    x="1980"
    y="9230"
-   id="text4063">d</text>
+   id="text4063"
+   style="line-height:0%">d</text>
+
 
 
        <text
    x="2272"
    y="9230"
-   id="text4065">o</text>
+   id="text4065"
+   style="line-height:0%">o</text>
+
 
 
        <text
    x="2564"
    y="9230"
-   id="text4067">r</text>
+   id="text4067"
+   style="line-height:0%">r</text>
+
 
 
        <text
    x="2755"
    y="9230"
-   id="text4069"> </text>
+   id="text4069"
+   style="line-height:0%"> </text>
+
 
 
        <text
    x="2869"
    y="9230"
-   id="text4071">C</text>
+   id="text4071"
+   style="line-height:0%">C</text>
+
 
 
        <text
    x="3178"
    y="9230"
-   id="text4073">l</text>
+   id="text4073"
+   style="line-height:0%">l</text>
+
 
 
        <text
    x="3313"
    y="9230"
-   id="text4075">a</text>
+   id="text4075"
+   style="line-height:0%">a</text>
+
 
 
        <text
    x="3572"
    y="9230"
-   id="text4077">r</text>
+   id="text4077"
+   style="line-height:0%">r</text>
+
 
 
        <text
    x="3762"
    y="9230"
-   id="text4079">a</text>
+   id="text4079"
+   style="line-height:0%">a</text>
+
 
 </g>
       <rect
@@ -703,85 +785,17 @@
    </g><g
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
-   id="g4083"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
-    <g
-   id="g4085">
-     <path
-   d="m 1201,15026 2985,0 0,2449 -2985,0 0,-2449 0,0 z m 0,0 0,0 z m 2985,2449 0,0 z"
-   id="path4087"
-   inkscape:connector-curvature="0"
-   style="fill:#ffcc99;stroke:none" />
-     <path
-   d="m 1201,15026 2985,0 0,2449 -2985,0 0,-2449 0,0"
-   id="path4089"
-   inkscape:connector-curvature="0"
-   style="fill:none;stroke:#004a4a" />
-     <g
-   font-size="494px"
-   font-style="normal"
-   font-weight="400"
-   id="g4091"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
-      <g
-   id="g4093"
-   style="fill:#3c3c3c;stroke:none">
-       <text
-   x="2052"
-   y="16156"
-   id="text4095">H</text>
-
-
-       <text
-   x="2399"
-   y="16156"
-   id="text4097">W</text>
-
-
-       <text
-   x="2861"
-   y="16156"
-   id="text4099"> </text>
-
-
-       <text
-   x="2975"
-   y="16156"
-   id="text4101">N</text>
-
-</g>
-      <g
-   id="g4103"
-   style="fill:#3c3c3c;stroke:none">
-       <text
-   x="2446"
-   y="16711"
-   id="text4105">…</text>
-
-</g>
-      <rect
-   x="1201"
-   y="15026"
-   width="2985"
-   height="2449"
-   id="rect4107"
-   style="fill:none;stroke:none" />
-     </g>
-    </g>
-   </g><g
-   style="visibility:visible"
-   class="com.sun.star.drawing.CustomShape"
    id="g4109"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4111">
      <path
-   d="m 5132,4243 1947,0 0,1400 -1947,0 0,-1400 0,0 z m 0,0 0,0 z m 1947,1401 0,0 z"
+   d="M 5132,4243 H 7079 V 5643 H 5132 Z m 0,0 z m 1947,1401 z"
    id="path4113"
    inkscape:connector-curvature="0"
    style="fill:#cfe7f5;stroke:none" />
      <path
-   d="m 5132,4243 1947,0 0,1400 -1947,0 0,-1400 0,0"
+   d="M 5132,4243 H 7079 V 5643 H 5132 v -1400 0"
    id="path4115"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -790,44 +804,56 @@
    font-style="normal"
    font-weight="400"
    id="g4117"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4119"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="5278"
    y="5127"
-   id="text4121">N</text>
+   id="text4121"
+   style="line-height:0%">N</text>
+
 
 
        <text
    x="5638"
    y="5127"
-   id="text4123">I</text>
+   id="text4123"
+   style="line-height:0%">I</text>
+
 
 
        <text
    x="5769"
    y="5127"
-   id="text4125"> </text>
+   id="text4125"
+   style="line-height:0%"> </text>
+
 
 
        <text
    x="5883"
    y="5127"
-   id="text4127">D</text>
+   id="text4127"
+   style="line-height:0%">D</text>
+
 
 
        <text
    x="6226"
    y="5127"
-   id="text4129">A</text>
+   id="text4129"
+   style="line-height:0%">A</text>
+
 
 
        <text
    x="6548"
    y="5127"
-   id="text4131">Q</text>
+   id="text4131"
+   style="line-height:0%">Q</text>
+
 
 </g>
       <rect
@@ -843,16 +869,16 @@
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
    id="g4135"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4137">
      <path
-   d="m 7577,4188 2209,0 0,1509 -2209,0 0,-1509 0,0 z m 0,0 0,0 z m 2209,1510 0,0 z"
+   d="M 7577,4188 H 9786 V 5697 H 7577 Z m 0,0 z m 2209,1510 z"
    id="path4139"
    inkscape:connector-curvature="0"
    style="fill:#cfe7f5;stroke:none" />
      <path
-   d="m 7577,4188 2209,0 0,1509 -2209,0 0,-1509 0,0"
+   d="M 7577,4188 H 9786 V 5697 H 7577 v -1509 0"
    id="path4141"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -861,44 +887,56 @@
    font-style="normal"
    font-weight="400"
    id="g4143"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4145"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="7824"
    y="5126"
-   id="text4147">C</text>
+   id="text4147"
+   style="line-height:0%">C</text>
+
 
 
        <text
    x="8125"
    y="5126"
-   id="text4149">o</text>
+   id="text4149"
+   style="line-height:0%">o</text>
+
 
 
        <text
    x="8417"
    y="5126"
-   id="text4151">m</text>
+   id="text4151"
+   style="line-height:0%">m</text>
+
 
 
        <text
    x="8844"
    y="5126"
-   id="text4153">e</text>
+   id="text4153"
+   style="line-height:0%">e</text>
+
 
 
        <text
    x="9119"
    y="5126"
-   id="text4155">d</text>
+   id="text4155"
+   style="line-height:0%">d</text>
+
 
 
        <text
    x="9412"
    y="5126"
-   id="text4157">i</text>
+   id="text4157"
+   style="line-height:0%">i</text>
+
 
 </g>
       <rect
@@ -914,16 +952,16 @@
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
    id="g4161"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4163">
      <path
-   d="m 11611,4538 4931,0 0,1118 -4931,0 0,-1118 0,0 z m 0,0 0,0 z m 4931,1118 0,0 z"
+   d="m 11611,4538 h 4931 v 1118 h -4931 z m 0,0 z m 4931,1118 z"
    id="path4165"
    inkscape:connector-curvature="0"
    style="fill:#cfe7f5;stroke:none" />
      <path
-   d="m 11611,4538 4931,0 0,1118 -4931,0 0,-1118 0,0"
+   d="m 11611,4538 h 4931 v 1118 h -4931 v -1118 0"
    id="path4167"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -932,110 +970,144 @@
    font-style="normal"
    font-weight="400"
    id="g4169"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4171"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="11926"
    y="5280"
-   id="text4173">S</text>
+   id="text4173"
+   style="line-height:0%">S</text>
+
 
 
        <text
    x="12188"
    y="5280"
-   id="text4175">E</text>
+   id="text4175"
+   style="line-height:0%">E</text>
+
 
 
        <text
    x="12472"
    y="5280"
-   id="text4177">M</text>
+   id="text4177"
+   style="line-height:0%">M</text>
+
 
 
        <text
    x="12904"
    y="5280"
-   id="text4179">/</text>
+   id="text4179"
+   style="line-height:0%">/</text>
+
 
 
        <text
    x="13082"
    y="5280"
-   id="text4181">C</text>
+   id="text4181"
+   style="line-height:0%">C</text>
+
 
 
        <text
    x="13382"
    y="5280"
-   id="text4183">o</text>
+   id="text4183"
+   style="line-height:0%">o</text>
+
 
 
        <text
    x="13674"
    y="5280"
-   id="text4185">m</text>
+   id="text4185"
+   style="line-height:0%">m</text>
+
 
 
        <text
    x="14102"
    y="5280"
-   id="text4187">e</text>
+   id="text4187"
+   style="line-height:0%">e</text>
+
 
 
        <text
    x="14377"
    y="5280"
-   id="text4189">d</text>
+   id="text4189"
+   style="line-height:0%">d</text>
+
 
 
        <text
    x="14669"
    y="5280"
-   id="text4191">i</text>
+   id="text4191"
+   style="line-height:0%">i</text>
+
 
 
        <text
    x="14796"
    y="5280"
-   id="text4193"> </text>
+   id="text4193"
+   style="line-height:0%"> </text>
+
 
 
        <text
    x="14911"
    y="5280"
-   id="text4195">d</text>
+   id="text4195"
+   style="line-height:0%">d</text>
+
 
 
        <text
    x="15203"
    y="5280"
-   id="text4197">r</text>
+   id="text4197"
+   style="line-height:0%">r</text>
+
 
 
        <text
    x="15393"
    y="5280"
-   id="text4199">i</text>
+   id="text4199"
+   style="line-height:0%">i</text>
+
 
 
        <text
    x="15520"
    y="5280"
-   id="text4201">v</text>
+   id="text4201"
+   style="line-height:0%">v</text>
+
 
 
        <text
    x="15761"
    y="5280"
-   id="text4203">e</text>
+   id="text4203"
+   style="line-height:0%">e</text>
+
 
 
        <text
    x="16037"
    y="5280"
-   id="text4205">r</text>
+   id="text4205"
+   style="line-height:0%">r</text>
+
 
 </g>
       <rect
@@ -1051,16 +1123,16 @@
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
    id="g4209"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4211">
      <path
-   d="m 6515,7982 3383,0 0,1906 -3383,0 0,-1906 0,0 z m 0,0 0,0 z m 3383,1906 0,0 z"
+   d="M 6515,7982 H 9898 V 9888 H 6515 Z m 0,0 z m 3383,1906 z"
    id="path4213"
    inkscape:connector-curvature="0"
    style="fill:#cfe7f5;stroke:none" />
      <path
-   d="m 6515,7982 3383,0 0,1906 -3383,0 0,-1906 0,0"
+   d="M 6515,7982 H 9898 V 9888 H 6515 v -1906 0"
    id="path4215"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1069,62 +1141,80 @@
    font-style="normal"
    font-weight="400"
    id="g4217"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4219"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="6991"
    y="9118"
-   id="text4221">A</text>
+   id="text4221"
+   style="line-height:0%">A</text>
+
 
 
        <text
    x="7321"
    y="9118"
-   id="text4223">n</text>
+   id="text4223"
+   style="line-height:0%">n</text>
+
 
 
        <text
    x="7605"
    y="9118"
-   id="text4225">d</text>
+   id="text4225"
+   style="line-height:0%">d</text>
+
 
 
        <text
    x="7897"
    y="9118"
-   id="text4227">o</text>
+   id="text4227"
+   style="line-height:0%">o</text>
+
 
 
        <text
    x="8189"
    y="9118"
-   id="text4229">r</text>
+   id="text4229"
+   style="line-height:0%">r</text>
+
 
 
        <text
    x="8380"
    y="9118"
-   id="text4231"> </text>
+   id="text4231"
+   style="line-height:0%"> </text>
+
 
 
        <text
    x="8494"
    y="9118"
-   id="text4233">S</text>
+   id="text4233"
+   style="line-height:0%">S</text>
+
 
 
        <text
    x="8756"
    y="9118"
-   id="text4235">D</text>
+   id="text4235"
+   style="line-height:0%">D</text>
+
 
 
        <text
    x="9108"
    y="9118"
-   id="text4237">K</text>
+   id="text4237"
+   style="line-height:0%">K</text>
+
 
 </g>
       <rect
@@ -1140,16 +1230,16 @@
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
    id="g4241"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4243">
      <path
-   d="m 11622,11739 5038,0 0,1590 -5038,0 0,-1590 0,0 z m 0,0 0,0 z m 5038,1590 0,0 z"
+   d="m 11622,11739 h 5038 v 1590 h -5038 z m 0,0 z m 5038,1590 z"
    id="path4245"
    inkscape:connector-curvature="0"
    style="fill:#cfe7f5;stroke:none" />
      <path
-   d="m 11622,11739 5038,0 0,1590 -5038,0 0,-1590 0,0"
+   d="m 11622,11739 h 5038 v 1590 h -5038 v -1590 0"
    id="path4247"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1158,92 +1248,120 @@
    font-style="normal"
    font-weight="400"
    id="g4249"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4251"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="12640"
    y="12717"
-   id="text4253">P</text>
+   id="text4253"
+   style="line-height:0%">P</text>
+
 
 
        <text
    x="12941"
    y="12717"
-   id="text4255">I</text>
+   id="text4255"
+   style="line-height:0%">I</text>
+
 
 
        <text
    x="13072"
    y="12717"
-   id="text4257"> </text>
+   id="text4257"
+   style="line-height:0%"> </text>
+
 
 
        <text
    x="13186"
    y="12717"
-   id="text4259">G</text>
+   id="text4259"
+   style="line-height:0%">G</text>
+
 
 
        <text
    x="13521"
    y="12717"
-   id="text4261">C</text>
+   id="text4261"
+   style="line-height:0%">C</text>
+
 
 
        <text
    x="13834"
    y="12717"
-   id="text4263">S</text>
+   id="text4263"
+   style="line-height:0%">S</text>
+
 
 
        <text
    x="14096"
    y="12717"
-   id="text4265"> </text>
+   id="text4265"
+   style="line-height:0%"> </text>
+
 
 
        <text
    x="14211"
    y="12717"
-   id="text4267"> </text>
+   id="text4267"
+   style="line-height:0%"> </text>
+
 
 
        <text
    x="14325"
    y="12717"
-   id="text4269">d</text>
+   id="text4269"
+   style="line-height:0%">d</text>
+
 
 
        <text
    x="14617"
    y="12717"
-   id="text4271">r</text>
+   id="text4271"
+   style="line-height:0%">r</text>
+
 
 
        <text
    x="14807"
    y="12717"
-   id="text4273">i</text>
+   id="text4273"
+   style="line-height:0%">i</text>
+
 
 
        <text
    x="14934"
    y="12717"
-   id="text4275">v</text>
+   id="text4275"
+   style="line-height:0%">v</text>
+
 
 
        <text
    x="15176"
    y="12717"
-   id="text4277">e</text>
+   id="text4277"
+   style="line-height:0%">e</text>
+
 
 
        <text
    x="15451"
    y="12717"
-   id="text4279">r</text>
+   id="text4279"
+   style="line-height:0%">r</text>
+
 
 </g>
       <rect
@@ -1259,16 +1377,16 @@
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
    id="g4283"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4285">
      <path
-   d="m 11657,8296 4859,0 0,1548 -4859,0 0,-1548 0,0 z m 0,0 0,0 z m 4859,1548 0,0 z"
+   d="m 11657,8296 h 4859 v 1548 h -4859 z m 0,0 z m 4859,1548 z"
    id="path4287"
    inkscape:connector-curvature="0"
    style="fill:#cfe7f5;stroke:none" />
      <path
-   d="m 11657,8296 4859,0 0,1548 -4859,0 0,-1548 0,0"
+   d="m 11657,8296 h 4859 v 1548 h -4859 v -1548 0"
    id="path4289"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1277,98 +1395,128 @@
    font-style="normal"
    font-weight="400"
    id="g4291"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4293"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="12149"
    y="9253"
-   id="text4295">A</text>
+   id="text4295"
+   style="line-height:0%">A</text>
+
 
 
        <text
    x="12479"
    y="9253"
-   id="text4297">n</text>
+   id="text4297"
+   style="line-height:0%">n</text>
+
 
 
        <text
    x="12763"
    y="9253"
-   id="text4299">d</text>
+   id="text4299"
+   style="line-height:0%">d</text>
+
 
 
        <text
    x="13055"
    y="9253"
-   id="text4301">o</text>
+   id="text4301"
+   style="line-height:0%">o</text>
+
 
 
        <text
    x="13347"
    y="9253"
-   id="text4303">r</text>
+   id="text4303"
+   style="line-height:0%">r</text>
+
 
 
        <text
    x="13538"
    y="9253"
-   id="text4305">C</text>
+   id="text4305"
+   style="line-height:0%">C</text>
+
 
 
        <text
    x="13847"
    y="9253"
-   id="text4307">a</text>
+   id="text4307"
+   style="line-height:0%">a</text>
+
 
 
        <text
    x="14105"
    y="9253"
-   id="text4309">m</text>
+   id="text4309"
+   style="line-height:0%">m</text>
+
 
 
        <text
    x="14532"
    y="9253"
-   id="text4311"> </text>
+   id="text4311"
+   style="line-height:0%"> </text>
+
 
 
        <text
    x="14647"
    y="9253"
-   id="text4313">D</text>
+   id="text4313"
+   style="line-height:0%">D</text>
+
 
 
        <text
    x="14998"
    y="9253"
-   id="text4315">r</text>
+   id="text4315"
+   style="line-height:0%">r</text>
+
 
 
        <text
    x="15189"
    y="9253"
-   id="text4317">i</text>
+   id="text4317"
+   style="line-height:0%">i</text>
+
 
 
        <text
    x="15316"
    y="9253"
-   id="text4319">v</text>
+   id="text4319"
+   style="line-height:0%">v</text>
+
 
 
        <text
    x="15557"
    y="9253"
-   id="text4321">e</text>
+   id="text4321"
+   style="line-height:0%">e</text>
+
 
 
        <text
    x="15832"
    y="9253"
-   id="text4323">r</text>
+   id="text4323"
+   style="line-height:0%">r</text>
+
 
 </g>
       <rect
@@ -1383,109 +1531,17 @@
    </g><g
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
-   id="g4327"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
-    <g
-   id="g4329">
-     <path
-   d="m 11621,15196 4823,0 0,1908 -4823,0 0,-1908 0,0 z m 0,0 0,0 z m 4824,1909 0,0 z"
-   id="path4331"
-   inkscape:connector-curvature="0"
-   style="fill:#cfe7f5;stroke:none" />
-     <path
-   d="m 11621,15196 4823,0 0,1908 -4823,0 0,-1908 0,0"
-   id="path4333"
-   inkscape:connector-curvature="0"
-   style="fill:none;stroke:#004a4a" />
-     <g
-   font-size="494px"
-   font-style="normal"
-   font-weight="400"
-   id="g4335"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
-      <g
-   id="g4337"
-   style="fill:#3c3c3c;stroke:none">
-       <text
-   x="11635"
-   y="16056"
-   id="text4339">D</text>
-
-
-       <text
-   x="11986"
-   y="16056"
-   id="text4341">r</text>
-
-
-       <text
-   x="12177"
-   y="16056"
-   id="text4343">i</text>
-
-
-       <text
-   x="12304"
-   y="16056"
-   id="text4345">v</text>
-
-
-       <text
-   x="12545"
-   y="16056"
-   id="text4347">e</text>
-
-
-       <text
-   x="12820"
-   y="16056"
-   id="text4349">r</text>
-
-
-       <text
-   x="13011"
-   y="16056"
-   id="text4351"> </text>
-
-
-       <text
-   x="13125"
-   y="16056"
-   id="text4353">X</text>
-
-</g>
-      <g
-   id="g4355"
-   style="fill:#3c3c3c;stroke:none">
-       <text
-   x="11635"
-   y="16611"
-   id="text4357">…</text>
-
-</g>
-      <rect
-   x="11622"
-   y="15196"
-   width="4824"
-   height="1909"
-   id="rect4359"
-   style="fill:none;stroke:none" />
-     </g>
-    </g>
-   </g><g
-   style="visibility:visible"
-   class="com.sun.star.drawing.CustomShape"
    id="g4361"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4363">
      <path
-   d="m 19679,11653 -1388,0 0,-1927 2776,0 0,1927 -1388,0 z"
+   d="M 19679,11653 H 18291 V 9726 h 2776 v 1927 z"
    id="path4365"
    inkscape:connector-curvature="0"
    style="fill:#cfe7f5;stroke:none" />
      <path
-   d="m 19679,11653 -1388,0 0,-1927 2776,0 0,1927 -1388,0"
+   d="M 19679,11653 H 18291 V 9726 h 2776 v 1927 h -1388"
    id="path4367"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1494,50 +1550,64 @@
    font-style="normal"
    font-weight="400"
    id="g4369"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4371"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="18729"
    y="10596"
-   id="text4373">B</text>
+   id="text4373"
+   style="line-height:0%">B</text>
+
 
 
        <text
    x="19047"
    y="10596"
-   id="text4375">a</text>
+   id="text4375"
+   style="line-height:0%">a</text>
+
 
 
        <text
    x="19305"
    y="10596"
-   id="text4377">c</text>
+   id="text4377"
+   style="line-height:0%">c</text>
+
 
 
        <text
    x="19533"
    y="10596"
-   id="text4379">k</text>
+   id="text4379"
+   style="line-height:0%">k</text>
+
 
 
        <text
    x="19779"
    y="10596"
-   id="text4381">e</text>
+   id="text4381"
+   style="line-height:0%">e</text>
+
 
 
        <text
    x="20054"
    y="10596"
-   id="text4383">n</text>
+   id="text4383"
+   style="line-height:0%">n</text>
+
 
 
        <text
    x="20338"
    y="10596"
-   id="text4385">d</text>
+   id="text4385"
+   style="line-height:0%">d</text>
+
 
 </g>
       <g
@@ -1546,43 +1616,57 @@
        <text
    x="18687"
    y="11151"
-   id="text4389">M</text>
+   id="text4389"
+   style="line-height:0%">M</text>
+
 
 
        <text
    x="19119"
    y="11151"
-   id="text4391">a</text>
+   id="text4391"
+   style="line-height:0%">a</text>
+
 
 
        <text
    x="19377"
    y="11151"
-   id="text4393">n</text>
+   id="text4393"
+   style="line-height:0%">n</text>
+
 
 
        <text
    x="19661"
    y="11151"
-   id="text4395">a</text>
+   id="text4395"
+   style="line-height:0%">a</text>
+
 
 
        <text
    x="19919"
    y="11151"
-   id="text4397">g</text>
+   id="text4397"
+   style="line-height:0%">g</text>
+
 
 
        <text
    x="20207"
    y="11151"
-   id="text4399">e</text>
+   id="text4399"
+   style="line-height:0%">e</text>
+
 
 
        <text
    x="20482"
    y="11151"
-   id="text4401">r</text>
+   id="text4401"
+   style="line-height:0%">r</text>
+
 
 </g>
       <rect
@@ -1598,11 +1682,11 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4405"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4407">
      <path
-   d="m 5133,4813 -948,0"
+   d="M 5133,4813 H 4185"
    id="path4409"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1611,7 +1695,7 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4411"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4413">
      <path
@@ -1624,11 +1708,11 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4417"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4419">
      <path
-   d="m 6515,9051 -2330,0"
+   d="M 6515,9051 H 4185"
    id="path4421"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1637,11 +1721,11 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4423"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4425">
      <path
-   d="m 11623,12800 -7438,0"
+   d="M 11623,12800 H 4185"
    id="path4427"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1649,25 +1733,12 @@
    </g><g
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
-   id="g4429"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
-    <g
-   id="g4431">
-     <path
-   d="m 11622,16345 -7437,0"
-   id="path4433"
-   inkscape:connector-curvature="0"
-   style="fill:none;stroke:#004a4a" />
-    </g>
-   </g><g
-   style="visibility:visible"
-   class="com.sun.star.drawing.LineShape"
    id="g4435"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4437">
      <path
-   d="m 11658,9120 -1762,0"
+   d="M 11658,9120 H 9896"
    id="path4439"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1676,11 +1747,11 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4441"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4443">
      <path
-   d="m 11659,5175 -1836,0"
+   d="M 11659,5175 H 9823"
    id="path4445"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1689,7 +1760,7 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4447"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4449">
      <path
@@ -1702,7 +1773,7 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4453"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4455">
      <path
@@ -1715,7 +1786,7 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4459"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4461">
      <path
@@ -1724,33 +1795,35 @@
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
     </g>
-   </g><g
-   style="visibility:visible"
-   class="com.sun.star.drawing.LineShape"
-   id="g4465"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
-    <g
-   id="g4467">
-     <path
-   d="m 16443,16603 1848,-5736"
+   </g><path
+   d="M 1598.768,1285.9909 1781.9891,859.90535"
    id="path4469"
    inkscape:connector-curvature="0"
-   style="fill:none;stroke:#004a4a" />
-    </g>
-   </g><g
+   style="visibility:visible;fill:none;stroke:#004a4a;stroke-width:2.93055463"
+   sodipodi:nodetypes="cc" /><path
+   d="M 1583.1228,1878.8605 1783.5307,858.57149"
+   id="path4469-3"
+   inkscape:connector-curvature="0"
+   style="visibility:visible;fill:none;fill-rule:evenodd;stroke:#004a4a;stroke-width:2.93055;stroke-linejoin:round"
+   sodipodi:nodetypes="cc" /><path
+   d="m 1325.7731,1433.2 180.4664,-97.7327"
+   id="path4469-2"
+   inkscape:connector-curvature="0"
+   style="visibility:visible;fill:none;fill-rule:evenodd;stroke:#004a4a;stroke-width:2.93055463;stroke-linejoin:round"
+   sodipodi:nodetypes="cc" /><g
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
    id="g4471"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4473">
      <path
-   d="m 24797,7565 -1388,0 0,-1926 2776,0 0,1926 -1388,0 z"
+   d="M 24797,7565 H 23409 V 5639 h 2776 v 1926 z"
    id="path4475"
    inkscape:connector-curvature="0"
    style="fill:#e6ff00;stroke:none" />
      <path
-   d="m 24797,7565 -1388,0 0,-1926 2776,0 0,1926 -1388,0"
+   d="M 24797,7565 H 23409 V 5639 h 2776 v 1926 h -1388"
    id="path4477"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1759,26 +1832,32 @@
    font-style="normal"
    font-weight="400"
    id="g4479"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4481"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="24393"
    y="6786"
-   id="text4483">G</text>
+   id="text4483"
+   style="line-height:0%">G</text>
+
 
 
        <text
    x="24727"
    y="6786"
-   id="text4485">U</text>
+   id="text4485"
+   style="line-height:0%">U</text>
+
 
 
        <text
    x="25070"
    y="6786"
-   id="text4487">I</text>
+   id="text4487"
+   style="line-height:0%">I</text>
+
 
 </g>
       <rect
@@ -1794,16 +1873,16 @@
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
    id="g4491"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4493">
      <path
-   d="m 24772,11800 -1388,0 0,-1926 2775,0 0,1926 -1387,0 z"
+   d="M 24772,11800 H 23384 V 9874 h 2775 v 1926 z"
    id="path4495"
    inkscape:connector-curvature="0"
    style="fill:#e6ff00;stroke:none" />
      <path
-   d="m 24772,11800 -1388,0 0,-1926 2775,0 0,1926 -1387,0"
+   d="M 24772,11800 H 23384 V 9874 h 2775 v 1926 h -1387"
    id="path4497"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1812,26 +1891,32 @@
    font-style="normal"
    font-weight="400"
    id="g4499"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4501"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="24422"
    y="11021"
-   id="text4503">C</text>
+   id="text4503"
+   style="line-height:0%">C</text>
+
 
 
        <text
    x="24731"
    y="11021"
-   id="text4505">L</text>
+   id="text4505"
+   style="line-height:0%">L</text>
+
 
 
        <text
    x="24989"
    y="11021"
-   id="text4507">I</text>
+   id="text4507"
+   style="line-height:0%">I</text>
+
 
 </g>
       <rect
@@ -1847,7 +1932,7 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4511"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4513">
      <path
@@ -1860,7 +1945,7 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4517"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4519">
      <path
@@ -1873,16 +1958,16 @@
    style="visibility:visible"
    class="com.sun.star.drawing.CustomShape"
    id="g4523"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4525">
      <path
-   d="m 24797,15726 -1388,0 0,-1926 2775,0 0,1926 -1387,0 z"
+   d="m 24797,15726 h -1388 v -1926 h 2775 v 1926 z"
    id="path4527"
    inkscape:connector-curvature="0"
    style="fill:#e6ff00;stroke:none" />
      <path
-   d="m 24797,15726 -1388,0 0,-1926 2775,0 0,1926 -1387,0"
+   d="m 24797,15726 h -1388 v -1926 h 2775 v 1926 h -1387"
    id="path4529"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1891,44 +1976,56 @@
    font-style="normal"
    font-weight="400"
    id="g4531"
-   style="font-size:494px;font-style:normal;font-weight:400;font-family:Ubuntu embedded">
+   style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'">
       <g
    id="g4533"
    style="fill:#3c3c3c;stroke:none">
        <text
    x="23992"
    y="14669"
-   id="text4535">P</text>
+   id="text4535"
+   style="line-height:0%">P</text>
+
 
 
        <text
    x="24297"
    y="14669"
-   id="text4537">y</text>
+   id="text4537"
+   style="line-height:0%">y</text>
+
 
 
        <text
    x="24542"
    y="14669"
-   id="text4539">t</text>
+   id="text4539"
+   style="line-height:0%">t</text>
+
 
 
        <text
    x="24741"
    y="14669"
-   id="text4541">h</text>
+   id="text4541"
+   style="line-height:0%">h</text>
+
 
 
        <text
    x="25025"
    y="14669"
-   id="text4543">o</text>
+   id="text4543"
+   style="line-height:0%">o</text>
+
 
 
        <text
    x="25317"
    y="14669"
-   id="text4545">n</text>
+   id="text4545"
+   style="line-height:0%">n</text>
+
 
 </g>
       <g
@@ -1937,37 +2034,49 @@
        <text
    x="24168"
    y="15224"
-   id="text4549">s</text>
+   id="text4549"
+   style="line-height:0%">s</text>
+
 
 
        <text
    x="24388"
    y="15224"
-   id="text4551">c</text>
+   id="text4551"
+   style="line-height:0%">c</text>
+
 
 
        <text
    x="24617"
    y="15224"
-   id="text4553">r</text>
+   id="text4553"
+   style="line-height:0%">r</text>
+
 
 
        <text
    x="24807"
    y="15224"
-   id="text4555">i</text>
+   id="text4555"
+   style="line-height:0%">i</text>
+
 
 
        <text
    x="24934"
    y="15224"
-   id="text4557">p</text>
+   id="text4557"
+   style="line-height:0%">p</text>
+
 
 
        <text
    x="25226"
    y="15224"
-   id="text4559">t</text>
+   id="text4559"
+   style="line-height:0%">t</text>
+
 
 </g>
       <rect
@@ -1983,11 +2092,11 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4573"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4575">
      <path
-   d="m 5134,5213 -949,0"
+   d="M 5134,5213 H 4185"
    id="path4577"
    inkscape:connector-curvature="0"
    style="fill:none;stroke:#004a4a" />
@@ -1996,7 +2105,7 @@
    style="visibility:visible"
    class="com.sun.star.drawing.LineShape"
    id="g4579"
-   transform="matrix(0.10383937,0,0,0.10383937,-123.2464,-268.51708)">
+   transform="matrix(0.10383937,0,0,0.10383937,-117.33683,-268.51708)">
     <g
    id="g4581">
      <path
@@ -2006,4 +2115,148 @@
    style="fill:none;stroke:#004a4a" />
     </g>
    </g>
+<g
+   style="visibility:visible;fill-rule:evenodd;stroke-width:28.22200012;stroke-linejoin:round"
+   transform="matrix(0.10383937,0,0,0.10383937,-651.07061,-77.701509)"
+   id="g1436"><rect
+   style="opacity:1;fill:#cfe7f5;fill-opacity:1;fill-rule:evenodd;stroke:#004a4a;stroke-width:28.89077568;stroke-linecap:butt;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
+   id="rect1411"
+   width="4336.1108"
+   height="934.04779"
+   x="17110.209"
+   y="14561.567" /><text
+   xml:space="preserve"
+   style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:462.252px;line-height:125%;font-family:monospace;-inkscape-font-specification:monospace;font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;visibility:visible;opacity:1;fill:#ff0000;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:48.1513;stroke-linecap:butt;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
+   x="17211.836"
+   y="15217.032"
+   id="text1376"><tspan
+     sodipodi:role="line"
+     id="tspan1374"
+     x="17211.836"
+     y="15217.032"
+     style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:513.614px;font-family:sans-serif;-inkscape-font-specification:'sans-serif, Normal';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;fill:#3d3d3d;fill-opacity:1;stroke:none;stroke-width:48.1513">SmarAct driver</tspan></text>
+</g><g
+   transform="matrix(0.10383937,0,0,0.10383937,-600.99976,-262.80644)"
+   id="g1436-0"
+   style="visibility:visible;fill-rule:evenodd;stroke-width:28.222;stroke-linejoin:round"><g
+     transform="translate(-53.157217,-106.31443)"
+     id="g1465"><rect
+   y="14561.567"
+   x="17110.209"
+   height="934.04785"
+   width="4738.5874"
+   id="rect1411-9"
+   style="opacity:1;fill:#cfe7f5;fill-opacity:1;fill-rule:evenodd;stroke:#004a4a;stroke-width:28.8908;stroke-linecap:butt;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1" /><text
+   id="text1376-7"
+   y="15217.032"
+   x="17346.654"
+   style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:462.252px;line-height:125%;font-family:monospace;-inkscape-font-specification:monospace;font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;visibility:visible;opacity:1;fill:#ff0000;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:48.1513;stroke-linecap:butt;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
+   xml:space="preserve"><tspan
+     style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:513.614px;font-family:sans-serif;-inkscape-font-specification:'sans-serif, Normal';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;fill:#3d3d3d;fill-opacity:1;stroke:none;stroke-width:48.1513"
+     y="15217.032"
+     x="17346.654"
+     id="tspan1374-9"
+     sodipodi:role="line">Actuator wrapper</tspan></text>
+</g></g><g
+   style="font-style:normal;font-weight:400;font-size:635px;font-family:'Ubuntu embedded';visibility:visible;fill:#3c3c3c;fill-rule:evenodd;stroke:none;stroke-width:28.22200012;stroke-linejoin:round"
+   class="com.sun.star.drawing.CustomShape"
+   id="g4083-2-4"
+   transform="matrix(0.10383937,0,0,0.10383937,-116.03593,-220.74084)"><g
+   id="g4085-5-3"><path
+     d="m 1201,15026 h 2985 v 2449 H 1201 Z m 0,0 z m 2985,2449 z"
+     id="path4087-3-7"
+     inkscape:connector-curvature="0"
+     style="fill:#ffcc99;stroke:none" /><path
+     d="m 1201,15026 h 2985 v 2449 H 1201 v -2449 0"
+     id="path4089-4-1"
+     inkscape:connector-curvature="0"
+     style="fill:none;stroke:#004a4a" /><g
+     font-size="494px"
+     font-style="normal"
+     font-weight="400"
+     id="g4091-9-2"
+     style="font-style:normal;font-weight:400;font-size:494px;font-family:'Ubuntu embedded'"><rect
+       x="1201"
+       y="15026"
+       width="2985"
+       height="2449"
+       id="rect4107-1-7"
+       style="fill:none;stroke:none" /></g></g><text
+   xml:space="preserve"
+   style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:462.252px;line-height:125%;font-family:monospace;-inkscape-font-specification:monospace;font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;visibility:visible;opacity:1;fill:#ff0000;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:48.1513;stroke-linecap:butt;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
+   x="2674.7666"
+   y="16119.025"
+   id="text1376-1"><tspan
+     sodipodi:role="line"
+     id="tspan1374-1"
+     x="2674.7666"
+     y="16119.025"
+     style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:513.614px;font-family:sans-serif;-inkscape-font-specification:'sans-serif, Normal';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:center;writing-mode:lr-tb;text-anchor:middle;fill:#3d3d3d;fill-opacity:1;stroke:none;stroke-width:48.1513">SmarAct</tspan><tspan
+     sodipodi:role="line"
+     x="2674.7666"
+     y="16723.08"
+     style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:513.614px;font-family:sans-serif;-inkscape-font-specification:'sans-serif, Normal';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:center;writing-mode:lr-tb;text-anchor:middle;fill:#3d3d3d;fill-opacity:1;stroke:none;stroke-width:48.1513"
+     id="tspan1727">MCS2</tspan></text>
+</g><g
+   style="font-style:normal;font-weight:400;font-size:635px;font-family:'Ubuntu embedded';visibility:visible;fill:#3c3c3c;fill-rule:evenodd;stroke:none;stroke-width:28.22200012;stroke-linejoin:round"
+   class="com.sun.star.drawing.LineShape"
+   id="g4429-4-4"
+   transform="matrix(0.10383937,0,0,0.10383937,-116.03593,-220.74084)"><g
+     id="g4431-8-1"><path
+       d="M 11949.551,16345 H 4185"
+       id="path4433-5-7"
+       inkscape:connector-curvature="0"
+       style="fill:none;stroke:#004a4a"
+       sodipodi:nodetypes="cc" /></g></g><g
+   id="g1822"
+   transform="translate(5.909574,-4.6435921e-6)"><rect
+   style="visibility:visible;opacity:1;fill:#cfe7f5;fill-opacity:1;fill-rule:evenodd;stroke:#004a4a;stroke-width:3;stroke-linecap:butt;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
+   id="rect1411-7"
+   width="450.259"
+   height="96.990936"
+   x="448.43341"
+   y="1429.3571" /><text
+   xml:space="preserve"
+   style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:48px;line-height:125%;font-family:monospace;-inkscape-font-specification:monospace;font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;visibility:visible;opacity:1;fill:#ff0000;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:5;stroke-linecap:butt;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
+   x="458.9863"
+   y="1497.4202"
+   id="text1376-0"><tspan
+     sodipodi:role="line"
+     id="tspan1374-4"
+     x="458.9863"
+     y="1497.4202"
+     style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:53.3333px;font-family:sans-serif;-inkscape-font-specification:'sans-serif, Normal';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;fill:#3d3d3d;fill-opacity:1;stroke:none;stroke-width:5">SmarAct SDK</tspan></text>
+</g><text
+   id="text1376-0-0"
+   y="68.086891"
+   x="29.827877"
+   style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:48px;line-height:125%;font-family:monospace;-inkscape-font-specification:monospace;font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;visibility:visible;opacity:1;fill:#000000;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:5;stroke-linecap:butt;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
+   xml:space="preserve"><tspan
+     style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:60px;font-family:sans-serif;-inkscape-font-specification:'sans-serif, Normal';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;fill:#000000;fill-opacity:1;stroke:none;stroke-width:5"
+     y="68.086891"
+     x="29.827877"
+     id="tspan1374-4-8"
+     sodipodi:role="line">Hardware</tspan></text>
+<text
+   id="text1376-0-0-5"
+   y="68.086891"
+   x="414.69852"
+   style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:48px;line-height:125%;font-family:monospace;-inkscape-font-specification:monospace;font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;visibility:visible;opacity:1;fill:#000000;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:5;stroke-linecap:butt;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
+   xml:space="preserve"><tspan
+     style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:60px;font-family:sans-serif;-inkscape-font-specification:'sans-serif, Normal';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;fill:#000000;fill-opacity:1;stroke:none;stroke-width:5"
+     y="68.086891"
+     x="414.69852"
+     id="tspan1374-4-8-1"
+     sodipodi:role="line">Low-level driver</tspan></text>
+<text
+   xml:space="preserve"
+   style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:65.938px;line-height:0%;font-family:sans-serif;-inkscape-font-specification:Sans;letter-spacing:0px;word-spacing:0px;visibility:visible;fill:#000000;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:2.93055;stroke-linejoin:round"
+   x="2346.8066"
+   y="71.816025"
+   id="text3351-6"><tspan
+     sodipodi:role="line"
+     id="tspan3353-2"
+     x="2346.8066"
+     y="71.816025"
+     style="font-size:62.3036px;line-height:1.25;font-family:sans-serif;stroke-width:2.93055">Front-end</tspan></text>
 </svg>
