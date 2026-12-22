@@ -725,7 +725,7 @@ class CryoFeatureController(object):
         Launch collect_feature_data for all features with collect=True in a background thread.
         :param features: List of features for which to collect data
         """
-        overview_streams = self._tab_data_model.overviewStreams.value
+        overview_streams = list(self._tab_data_model.main.overviews.value)
         project_dir = self._tab.conf.pj_last_path
 
         def _run():

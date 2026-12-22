@@ -37,7 +37,7 @@ from odemis.util.transform import (
     RigidTransform,
     ScalingTransform,
     SimilarityTransform,
-    _rotation_matrix_from_angle,
+    rotation_matrix_from_angle,
     _rotation_matrix_to_angle,
     cartesian_to_polar,
     polar_to_cartesian,
@@ -286,10 +286,10 @@ class RotationMatrixKnownValues(unittest.TestCase):
 
     def test_rotation_matrix_from_angle_known_values(self):
         """
-        _rotation_matrix_from_angle should give known result with known input.
+        rotation_matrix_from_angle should give known result with known input.
         """
         for angle, matrix in self.known_values:
-            result = _rotation_matrix_from_angle(angle)
+            result = rotation_matrix_from_angle(angle)
             numpy.testing.assert_array_almost_equal(matrix, result)
 
 
@@ -355,7 +355,7 @@ class RotationMatrixProperties(unittest.TestCase):
         determinant equal to 1.
         """
         for angle in numpy.pi * numpy.linspace(-1, 1, 1000):
-            matrix = _rotation_matrix_from_angle(angle)
+            matrix = rotation_matrix_from_angle(angle)
             self.assertEqual(matrix.shape, (2, 2))
             numpy.testing.assert_array_almost_equal(
                 numpy.dot(matrix.T, matrix), numpy.eye(2)
@@ -366,11 +366,11 @@ class RotationMatrixProperties(unittest.TestCase):
 class RotationMatrixRoundTripCheck(unittest.TestCase):
     def test_roundtrip(self):
         """
-        _rotation_matrix_to_angle(_rotation_matrix_from_angle(angle)) == angle
+        _rotation_matrix_to_angle(rotation_matrix_from_angle(angle)) == angle
         for all angles.
         """
         for angle in numpy.pi * numpy.linspace(-1, 1, 1000):
-            matrix = _rotation_matrix_from_angle(angle)
+            matrix = rotation_matrix_from_angle(angle)
             result = _rotation_matrix_to_angle(matrix)
             self.assertAlmostEqual(angle, result)
 
@@ -653,7 +653,7 @@ class SimilarityTransformTest(TransformTestBase, unittest.TestCase):
         dst = numpy.array([(0, 0), (-1, 0), (0, 2)])
         tform = SimilarityTransform.from_pointset(src, dst)
         numpy.testing.assert_array_almost_equal(
-            _rotation_matrix_from_angle(tform.rotation),
+            rotation_matrix_from_angle(tform.rotation),
             numpy.array([(0.832, 0.555), (-0.555, 0.832)]),
             decimal=3,
         )

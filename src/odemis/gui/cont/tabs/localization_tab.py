@@ -26,8 +26,6 @@ Odemis. If not, see http://www.gnu.org/licenses/.
 import collections
 import logging
 import math
-from typing import List
-
 import numpy
 import wx
 
@@ -44,11 +42,12 @@ from odemis.gui import conf
 from odemis.gui.cont import settings
 from odemis.gui.cont.acquisition.cryo_acq import CryoAcquiController
 from odemis.gui.cont.acquisition.cryo_z_localization import CryoZLocalizationController
+from odemis.gui.cont.cryo_overview import FM_FRAME, CryoOverviewViewController
 from odemis.gui.cont.features import CryoFeatureController
 from odemis.gui.cont.stream_bar import CryoAcquiredStreamsController, CryoStreamsController
 from odemis.gui.cont.tabs.tab import Tab
 from odemis.gui.img import getBitmap
-from odemis.gui.model import TabName, TOOL_ACT_ZOOM_FIT, TOOL_AUTO_FOCUS, TOOL_FIDUCIAL
+from odemis.gui.model import TOOL_ACT_ZOOM_FIT, TOOL_AUTO_FOCUS, TOOL_FIDUCIAL
 from odemis.gui.util import call_in_wx_main
 from odemis.util.dataio import data_to_static_streams
 
@@ -139,10 +138,15 @@ class LocalizationTab(Tab):
             static=True,
         )
 
+        # Overview images of the project, in the FM frame (SEM images moved onto the FM)
+        self._overview_view_controller = CryoOverviewViewController(
+            main_data, tab_data.views.value[0], FM_FRAME, (model.MD_AT_FLUO, model.MD_AT_EM),
+            self._acquired_stream_controller, panel.vp_secom_tl.canvas)
+
         self._feature_panel_controller = CryoFeatureController(tab_data, panel, self,
                                                                mode=guimod.AcquiMode.FLM)
         self._zloc_controller = CryoZLocalizationController(tab_data, panel, self)
-        self.tab_data_model.streams.subscribe(self._remove_deleted_acquired_streams)
+        self.tab_data_model.streams.subscribe(self._on_streams_change)
         self.conf = conf.get_acqui_conf()
 
         # Toolbar
@@ -159,8 +163,6 @@ class LocalizationTab(Tab):
         self.tab_data_model.autofocus_active.subscribe(self._onAutofocus)
         tab_data.streams.subscribe(self._on_current_stream)
         self._streambar_controller.addFluo(add_to_view=True, play=False)
-        # Link which overview streams is shown with the ones shown in the Chamber
-        self.tab_data_model.views.value[0].stream_tree.flat.subscribe(self._on_overview_visible)
 
         # Current posture indicator initialization
         self.bmp_fm_imaging = getBitmap("icon/ico_meteorimaging_green.png")
@@ -180,26 +182,6 @@ class LocalizationTab(Tab):
         self._aligner = self.tab_data_model.main.aligner
 
         main_data.is_acquiring.subscribe(self._on_acquisition, init=True)
-
-    def _on_overview_visible(self, val):
-        """
-        Apply the visibility status of overview streams in the Localisation tab to
-        the overview streams in the Chamber tab.
-        """
-        # prevent circular import
-        from odemis.gui.cont.tabs.cryo_chamber_tab import CryoChamberTab
-
-        # All the overview streams
-        ov_streams = set(self.tab_data_model.overviewStreams.value)
-        # Visible overview streams
-        visible_ov_streams = set(self.tab_data_model.views.value[0].getStreams())
-        # Invisible overview streams
-        invisible_ov_streams = ov_streams.difference(visible_ov_streams)
-        # Hide the invisible overview streams
-        chamber_tab: CryoChamberTab = self.main_data.getTabByName(TabName.CRYOSECOM_CHAMBER)
-        chamber_tab.remove_overview_streams(invisible_ov_streams)
-        # Show the visible overview streams
-        chamber_tab.load_overview_streams(visible_ov_streams)
 
     def _on_view(self, view):
         """Hide/Disable hardware related sub-panels and controls on the right when not in live stream"""
@@ -253,60 +235,6 @@ class LocalizationTab(Tab):
 
         return vpv
 
-    @call_in_wx_main
-    def load_overview_data(self, data: List[model.DataArray]):
-        # Create streams from data
-        streams = data_to_static_streams(data)
-        bbox = (None, None, None, None)  # ltrb in m
-        # Stop subscribing to streams, since the adjustment of the streams VA in the for-loop triggers a callback
-        # that deletes overviewStreams. This would cause all kinds of problems.
-        self._stop_streams_subscriber()
-        for s in streams:
-            s.name.value = "Overview " + s.name.value
-            # Add the static stream to the streams list of the model and also to the overviewStreams to easily
-            # distinguish between it and other acquired streams
-            self.tab_data_model.overviewStreams.value.append(s)
-            # This would normally trigger a callback that deletes elements of overviewStreams, but we disabled it.
-            self.tab_data_model.streams.value.insert(0, s)
-            self._acquired_stream_controller.showOverviewStream(s)
-
-            # Compute the total bounding box
-            try:
-                s_bbox = s.getBoundingBox()
-            except ValueError:
-                continue  # Stream has no data (yet)
-            if bbox[0] is None:
-                bbox = s_bbox
-            else:
-                bbox = (min(bbox[0], s_bbox[0]), min(bbox[1], s_bbox[1]),
-                        max(bbox[2], s_bbox[2]), max(bbox[3], s_bbox[3]))
-
-        # Resume subscribing to streams
-        self._start_streams_subscriber()
-        # Recenter to the new content only
-        if bbox[0] is not None:
-            self.panel.vp_secom_tl.canvas.fit_to_bbox(bbox)
-
-        # Display the same acquired data in the chamber tab view
-        chamber_tab = self.main_data.getTabByName(TabName.CRYOSECOM_CHAMBER)
-        chamber_tab.load_overview_streams(streams)
-
-        # Display the same acquired data in the FIBSEM tab (if present)
-        try:
-            fibsem_tab = self.main_data.getTabByName(TabName.METEOR_FIBSEM)
-        except LookupError:
-            pass  # No FIBSEM tab on this system
-        else:
-            fibsem_tab.add_overview_streams(streams)
-
-        # sync overview streams with correlation tab
-        if len(streams) > 0:
-            correlation_tab = self.main_data.getTabByName(TabName.METEOR_CORRELATION)
-            # Prevent race conditions and recursive triggers
-            correlation_tab.correlation_controller._stop_streams_subscriber()
-            correlation_tab.correlation_controller.add_streams(streams)
-            correlation_tab.correlation_controller._start_streams_subscriber()
-
     def reset_live_streams(self):
         """
         Clear the content of the live streams. So the streams and their settings
@@ -321,7 +249,8 @@ class LocalizationTab(Tab):
 
     def clear_acquired_streams(self):
         """
-        Remove overview map streams and feature streams, both from view and panel.
+        Remove the acquired streams (feature streams, and the panels of the overview streams), both
+        from view and panel. The overview streams themselves are managed by the CryoOverviewController.
         """
         self._acquired_stream_controller.clear()
 
@@ -387,25 +316,15 @@ class LocalizationTab(Tab):
         wx.CallAfter(self.tb.enable_button, TOOL_AUTO_FOCUS, f_enable)
 
     @call_in_wx_main
-    def _remove_deleted_acquired_streams(self, streams):
+    def _on_streams_change(self, streams: list) -> None:
         """
-        Filter out deleted acquired streams (features and overview) from their respective origin
-        :param streams: list(Stream) updated list of tab streams
+        Called when the streams of the tab change: save the settings of the live streams, as an
+        acquisition might have been done.
+        :param streams: updated list of tab streams
         """
-        # Get all acquired streams from features list and overview streams
         acquired_streams = set()
         for feature in self.tab_data_model.main.features.value:
             acquired_streams.update(feature.streams.value)
-        acquired_streams.update(self.tab_data_model.overviewStreams.value)
-
-        unused_streams = acquired_streams.difference(set(streams))
-
-        for st in unused_streams:
-            if st in self.tab_data_model.overviewStreams.value:
-                self.tab_data_model.overviewStreams.value.remove(st)
-                # Remove from chamber tab too
-                chamber_tab = self.main_data.getTabByName(TabName.CRYOSECOM_CHAMBER)
-                chamber_tab.remove_overview_streams([st])
 
         # Update and save the used stream settings on acquisition
         if acquired_streams:
@@ -432,12 +351,6 @@ class LocalizationTab(Tab):
         # refit the latest acquired feature so that the new data is fully visible in the
         # acquired view even when the user had moved around/zoomed in
         self.panel.vp_secom_tr.canvas.fit_view_to_content()
-
-    def _stop_streams_subscriber(self):
-        self.tab_data_model.streams.unsubscribe(self._remove_deleted_acquired_streams)
-
-    def _start_streams_subscriber(self):
-        self.tab_data_model.streams.subscribe(self._remove_deleted_acquired_streams)
 
     def _on_acquisition(self, is_acquiring):
         # When acquiring, the tab is automatically disabled and should be left as-is

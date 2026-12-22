@@ -882,6 +882,45 @@ class StreamBarController(object):
             # Simulate clicking the remove stream button (will take care or removing the stream & panel)
             sp.on_remove_btn(stream)
 
+    @property
+    def stream_bar(self) -> "odemis.gui.comp.stream_bar.StreamBar":
+        """
+        The stream bar which holds the stream panels.
+        :returns: the stream bar
+        """
+        return self._stream_bar
+
+    def add_view_stream(self, stream: acqstream.Stream, view: guimodel.StreamView,
+                        removable: bool = False, link_view: bool = True) -> StreamController:
+        """
+        Show a (static) stream in the given view, with a stream panel. Must be run in the main GUI thread.
+        :param stream: the stream to show
+        :param view: the view to show the stream in
+        :param removable: if True, the stream panel has a remove button
+        :param link_view: if True, the visibility button of the panel acts on this view, otherwise on the focused view
+        :returns: the stream controller created
+        """
+        if stream not in self._tab_data_model.streams.value:
+            self._tab_data_model.streams.value.insert(0, stream)
+        view.addStream(stream)
+        sc = self._add_stream_cont(stream, show_panel=True, static=self.static_mode,
+                                   view=view if link_view else None)
+        sc.stream_panel.show_remove_btn(removable)
+        return sc
+
+    def remove_view_stream(self, stream: acqstream.Stream) -> None:
+        """
+        Remove a stream (from all the views and the tab) and its stream panel, without calling the
+        "user remove" callback. Must be run in the main GUI thread.
+        :param stream: the stream to remove
+        """
+        sc = next((sc for sc in self.stream_controllers if sc.stream is stream), None)
+        if sc is not None:
+            # Destroying the panel calls removeStream()
+            self._stream_bar.remove_stream_panel(sc.stream_panel)
+        else:
+            self.removeStream(stream)
+
     def removeStream(self, stream):
         """ Removes the given stream
 
@@ -2085,7 +2124,7 @@ class CryoStreamsController(SecomStreamsController):
 
         # hide/show the stream panels which are compatible with the view
         allowed_classes = view.stream_classes
-        ov_streams = self._tab_data_model.overviewStreams.value
+        ov_streams = self._tab_data_model.main.overviews.value
         static = issubclass(allowed_classes, StaticStream)
         for e in self._stream_bar.stream_panels:
             # Three primary options for views are outlined here:
@@ -2098,9 +2137,8 @@ class CryoStreamsController(SecomStreamsController):
                 # reliance solely on 'stream_classes' isn't feasible.
                 # Therefore, differentiation is achieved based on:
                 #   - Class Type:'FeatureOverviewView' is the only class type for the 'Overview' view.
-                #   - Association with 'overviewStreams': This stream's presence within the
-                #     'overviewStreams' signifies its classification.
-                # Thus, combining the class type and 'overviewStreams' presence ensures
+                #   - Presence in main.overviews: the overview streams of the project.
+                # Thus, combining both ensures
                 # the accurate identification of the 'Overview' view.
                 if isinstance(view, guimodel.FeatureOverviewView):
                     e.Show(e.stream in ov_streams)
@@ -2130,9 +2168,9 @@ class CryoStreamsController(SecomStreamsController):
 class CryoAcquiredStreamsController(CryoStreamsController):
     """
     StreamBarController to control the display of the Static streams in the Cryo
-    Localization tab. It deals with two types of streams:
+    Localization tab. Two types of streams are shown in its stream bar:
      * Overview streams: shown only in the overview view. Independent of the
-       current feature selected.
+       current feature selected. Managed by a CryoOverviewViewController.
      * Feature streams: the streams related to a specific CryoFeature. They are
        shown only in the "acquired" view, and only when the related feature is
        selected. Note that *all* acquired streams are linked to one (and only one)
@@ -2150,9 +2188,9 @@ class CryoAcquiredStreamsController(CryoStreamsController):
 
         # tab_data has:
         # * .streams, which contains *all* the streams. This controller takes
-        #   care only of the StaticStreams there.
-        # * .overviewStreams, which contains the list of overview streams
+        #   care only of the StaticStreams there, except the overview streams.
         # The main has:
+        # * .overviews: the overview streams, which are shown by a CryoOverviewViewController
         # * .features: which contain every CryoFeature, which all have a .streams
         # * .currentFeature: the current feature (can be None)
 
@@ -2163,26 +2201,19 @@ class CryoAcquiredStreamsController(CryoStreamsController):
         if stream_bar is not None:
             stream_bar.set_on_user_remove_callback(self._on_user_stream_remove)
 
-    def _on_user_stream_remove(self, stream):
+    def _on_user_stream_remove(self, stream: StaticStream) -> None:
+        """
+        Remove the image of a feature stream panel removed by the user (overviews are handled by
+        the CryoOverviewViewController).
+        :param stream: the stream removed by the user
+        """
+        feature = self._current_feature
+        if feature is None or stream not in feature.streams.value:
+            return
         md = stream.raw[0].metadata
-        # Try to delete the image from either the feature or the overview images. We could try to differentiate the
-        # origin of the stream instead, but just trying both simplifies things.
-        if self._current_feature:
-            remove_image(self._current_feature.images.value, md[MD_FILENAME], [md[MD_IN_FILE_INDEX]])
-            self._current_feature.streams.value.remove(stream)
-        remove_image(self._tab_data_model.main.overviews.value, md[MD_FILENAME], [md[MD_IN_FILE_INDEX]])
+        remove_image(feature.images.value, md[MD_FILENAME], [md[MD_IN_FILE_INDEX]])
+        feature.streams.value.remove(stream)
         save_project(self._tab_data_model.main)
-
-    def showOverviewStream(self, stream) -> StreamController:
-        """
-        Shows an Overview stream (in the Overview view)
-        Must be run in the main GUI thread.
-        """
-        self._ov_view.addStream(stream)
-        sc = self._add_stream_cont(stream, show_panel=True, static=self.static_mode,
-                                   view=self._ov_view)
-        sc.stream_panel.show_remove_btn(True)
-        return sc
 
     def showFeatureStream(self, stream) -> StreamController:
         """
@@ -2373,7 +2404,7 @@ class CryoAcquiredStreamsController(CryoStreamsController):
                 logging.warning("Unexpected non static stream: %s", sc.stream)
                 continue
             # Leave the overview streams
-            if sc.stream in self._tab_data_model.overviewStreams.value:
+            if sc.stream in self._tab_data_model.main.overviews.value:
                 continue
             # Only clear streams belonging to this feature
             if sc.stream not in feature.streams.value:
@@ -2425,9 +2456,6 @@ class CryoAcquiredStreamsController(CryoStreamsController):
                         v.removeStream(stream)
 
         if clear_model:
-            while self._tab_data_model.overviewStreams.value:
-                stream = self._tab_data_model.overviewStreams.value.pop()
-
             # Typically, all the features will also be deleted, but that's not our job
             # (see CryoChamberTab._reset_project_data())
             for f in self._tab_data_model.main.features.value:
@@ -2461,26 +2489,6 @@ class CryoFIBAcquiredStreamsController(CryoStreamsController):
         # Initialize the saved-image stream before controllers that draw
         # feature overlays attempt to resolve its physical coordinates.
         tab_data.main.currentFeature.subscribe(self._on_current_feature_changes, init=True)
-        stream_bar = getattr(self, "_stream_bar", None)
-
-        if stream_bar is not None:
-            stream_bar.set_on_user_remove_callback(self._on_user_stream_remove)
-
-    def _on_user_stream_remove(self, stream):
-        md = stream.raw[0].metadata
-        remove_image(self._tab_data_model.main.overviews.value, md[MD_FILENAME], [md[MD_IN_FILE_INDEX]])
-        save_project(self._tab_data_model.main)
-
-    def showOverviewStream(self, stream) -> StreamController:
-        """
-        Shows an Overview stream (in the Overview view)
-        Must be run in the main GUI thread.
-        """
-        self._ov_view.addStream(stream)
-        sc = self._add_stream_cont(stream, show_panel=True, static=self.static_mode,
-                                   view=self._ov_view)
-        sc.stream_panel.show_remove_btn(True)
-        return sc
 
     def showFeatureStream(self, stream) -> StreamController:
         """
@@ -2521,11 +2529,11 @@ class CryoFIBAcquiredStreamsController(CryoStreamsController):
         # Remove the panels, and indirectly it will clear the view
         v = self._feature_view
         for sc in self.stream_controllers.copy():
+            # Leave the overview streams
+            if sc.stream in self._tab_data_model.main.overviews.value:
+                continue
             if not isinstance(sc.stream, StaticSEMStream):
                 logging.warning("Unexpected non static stream: %s", sc.stream)
-                continue
-            # Leave the overview streams
-            if sc.stream in self._tab_data_model.overviewStreams.value:
                 continue
 
             self._stream_bar.remove_stream_panel(sc.stream_panel)
@@ -2558,9 +2566,6 @@ class CryoFIBAcquiredStreamsController(CryoStreamsController):
                         v.removeStream(stream)
 
         if clear_model:
-            while self._tab_data_model.overviewStreams.value:
-                self._tab_data_model.overviewStreams.value.pop()
-
             # Typically, all the features will also be deleted, but that's not our job
             # (see CryoChamberTab._reset_project_data())
             for f in self._tab_data_model.main.features.value:

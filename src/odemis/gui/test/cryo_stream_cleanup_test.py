@@ -40,10 +40,10 @@ class TestCryoAcquiredStreamsControllerCleanup(unittest.TestCase):
         # Create real tab data model
         self.tab_data = MagicMock()
         self.tab_data.streams = MagicMock()
-        self.tab_data.overviewStreams = MagicMock()
-        self.tab_data.overviewStreams.value = []
         self.tab_data.main = MagicMock()
         self.tab_data.main.features = MagicMock()
+        self.tab_data.main.overviews = MagicMock()
+        self.tab_data.main.overviews.value = []
 
         # Create real CryoFeature objects
         self.feature_a = MagicMock(spec=CryoFeature)

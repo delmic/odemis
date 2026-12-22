@@ -381,7 +381,6 @@ class MainGUIData(object):
             if microscope.role == "meteor":
                 # List VA contains all the CryoFeatures
                 self.features = model.ListVA()
-                self.overviews = model.ListVA()
                 # VA for the current feature. Explicit overlay/dropdown navigation
                 # also notifies when the same feature is selected again, allowing
                 # AutomatedMillingController to restore one highlight and its preview
@@ -440,6 +439,15 @@ class MainGUIData(object):
 
         # Indicate whether the gui is loaded as viewer
         self.is_viewer = self.microscope is None
+        # Overview images are displayed and correlated on the METEOR, and in the viewer (without persistence)
+        if self.role == "meteor" or self.is_viewer:
+            self.overviews = model.ListVA()  # The StaticStreams of all the overview images of the project
+            # (filename, index) -> {"metadata": {MD_*_COR: value}, "reference": [(filename, index), ...]}
+            self.overview_corrections = model.VigilantAttribute({})
+            # (moving frame, reference frame) -> {"metadata": {MD_*_COR: value}, "pivot": (x, y)}
+            self.frame_corrections = model.VigilantAttribute({})
+            from odemis.gui.cont.cryo_overview import CryoOverviewController
+            self.overview_controller = CryoOverviewController(self)
 
     def protect_detectors(self):
         """
