@@ -27,7 +27,7 @@ import os
 import time
 import unittest
 from concurrent.futures._base import CancelledError
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy
 from shapely.geometry import Polygon
@@ -38,6 +38,7 @@ from odemis.acq import fastem, stream
 from odemis.acq.acqmng import SettingsObserver
 from odemis.acq.align.fastem import Calibrations
 from odemis.acq.fastem import DEFAULT_PITCH, SETTINGS_SELECTION
+from odemis.acq.stitching import InsufficientMemoryError
 from odemis.gui.comp.fastem_roa import FastEMROA
 from odemis.gui.comp.overlay.shapes import EditableShape
 from odemis.gui.model.main_gui_data import FastEMMainGUIData
@@ -152,6 +153,20 @@ class TestFASTEMOverviewAcquisition(unittest.TestCase):
         self.assertLessEqual(bbox[1], scintillator5_area[1])  # Bottom
         self.assertGreaterEqual(bbox[2], scintillator5_area[2])  # Right
         self.assertGreaterEqual(bbox[3], scintillator5_area[3])  # Top
+
+    def test_overview_acquisition_insufficient_memory(self):
+        """Test the overview fails before acquiring, with the beam blanked and immersion restored."""
+        self.ebeam.immersion.value = True
+        area = (-0.002, -0.002, 0.002, 0.002)  # l, b, r, t
+        # No simulator for a computer with little RAM => pretend the computer has 1 GB
+        with patch("odemis.acq.stitching._tiledacq_components.psutil.virtual_memory",
+                   return_value=Mock(total=1024 ** 3)):
+            f = fastem.acquireTiledArea(self.stream, self.stage, area)
+            with self.assertRaises(InsufficientMemoryError):
+                f.result(timeout=30)
+
+        self.assertTrue(self.ebeam.immersion.value)
+        self.assertTrue(self.ebeam.blanker.value)
 
     def test_estimateTiledAcquisitionTime(self):
         """Test estimated acquisition time for overview imaging."""

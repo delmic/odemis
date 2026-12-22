@@ -75,6 +75,19 @@ MAX_DISTANCE_FOCUS_POINTS = 450e-06  # in m
 DEFAULT_FOV = (100e-6, 100e-6) # m
 
 
+class InsufficientMemoryError(IOError):
+    """
+    Raised when the computer doesn't have enough RAM to acquire and stitch a tiled area.
+    """
+
+    def __init__(self, needed: float) -> None:
+        """
+        :param needed: estimated memory needed for the acquisition, in bytes.
+        """
+        super().__init__("Not enough RAM to safely acquire the overview: %g GB needed" % (needed / 1024 ** 3,))
+        self.needed = needed
+
+
 class TiledAcquisitionTask:
     """
     The goal of this task is to acquire a set of tiles then stitch them together.
@@ -422,7 +435,7 @@ def acquireTiledArea(streams, stage, area, overlap=0.2, settings_obs=None, log_p
     # Estimate memory and check if it's sufficient to decide on running the task
     mem_sufficient, mem_est = task.estimateMemory()
     if not mem_sufficient:
-        raise IOError("Not enough RAM to safely acquire the overview: %g GB needed" % (mem_est / 1024 ** 3,))
+        raise InsufficientMemoryError(mem_est)
 
     future.set_progress(remaining_time=task.estimateTime())
     # connect the future to the task and run in a thread
