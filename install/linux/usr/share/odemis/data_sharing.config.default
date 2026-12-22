@@ -1,0 +1,7 @@
+# Data sharing configuration of Odemis.
+# This file is never modified by Odemis. Edit it (as root) while Odemis is not running.
+# A missing or malformed value is read as false.
+
+[general]
+# Organization accepts sharing acquisition-related data and interaction logs with Delmic (true / false).
+acquisition_analytics = false

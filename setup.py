@@ -72,6 +72,9 @@ if sys.platform.startswith('linux'):
                   ('share/odemis/hwtest', glob.glob('install/linux/usr/share/odemis/hwtest/*.odm.yaml')),
                   # The key(s) for the bug reporter
                   ('share/odemis/', glob.glob('install/linux/usr/share/odemis/*.key')),
+                  # Default configuration files, to be copied to /etc/odemis/ at installation, if missing.
+                  # Not installed directly in /etc/odemis/, to never overwrite the user edits.
+                  ('share/odemis/', glob.glob('install/linux/usr/share/odemis/*.config.default')),
                   # /usr/lib/odemis/plugins/ contains the plugins to be _loaded_,
                   # in /usr/share/, which put all the plugins which are available.
                   ('share/odemis/plugins/', glob.glob('plugins/*.py')),
