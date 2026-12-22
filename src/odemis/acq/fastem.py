@@ -1061,91 +1061,105 @@ class OverviewAcquisition(object):
         if self._sub_future.cancelled():
             return
 
-        if reference_stage:
-            logging.debug("Referencing stage axes x and y.")
-            f = stage.reference({"x", "y"})
-            f.result(timeout=180)
-
         # Get the current immersion mode value before configuring the scanner.
-        # This value is set back after acquireTiledArea future's result.
+        # This value is set back at the end, whether the acquisition succeeded or failed.
         current_immersion_mode = stream.emitter.immersion.value
-
-        if pre_calibrations:
-            if not all([scanner, multibeam, descanner, detector, ccd, beamshift, se_detector, ebeam_focus]):
-                raise ValueError("To run pre-calibrations, all components need to be provided: "
-                                 "scanner, multibeam, descanner, detector, ccd, beamshift, se_detector, ebeam_focus")
-            # Move the stage such that the pre-calibrations are done to the left of the top left field,
-            # outside the region of acquisition to limit beam damage.
-            fov = stream.emitter.horizontalFoV.value
-            logging.debug("Start pre-calibration.")
-            xmin, _, _, ymax = Polygon(area).bounds
-            try:
-                for i in range(3):  # try running the pre-calibrations 3 times
-                    # area is xmin, ymin, xmax, ymax, move to the left of xmin and above ymax
-                    pos = {'x': xmin - fov / 2 - i * 0.2 * fov,
-                           'y': ymax + fov / 2 + i * 0.2 * fov}
-                    f = stage.moveAbs(pos)
-                    f.result()
-
-                    logging.debug(f"Will run pre-calibrations at 'x': {pos['x']}, "
-                                  f"'y': {pos['y']}")
-                    try:
-                        _pre_calibrations_future = align(scanner, multibeam,
-                                                         descanner, detector,
-                                                         stage, ccd,
-                                                         beamshift, None,  # no need for the detector rotator
-                                                         se_detector, ebeam_focus,
-                                                         calibrations=pre_calibrations)
-                        _pre_calibrations_future.result()  # wait for the calibrations to be finished
-                        break  # if it successfully ran, do not try again
-                    except CancelledError:
-                        logging.debug("Cancelled acquisition pre-calibrations.")
-                        raise
-                    except Exception as err:
-                        logging.warning(f"Pre-calibration failed with error {err}, "
-                                        f"will try again at a slightly different position.")
-            except Exception as e:
-                logging.error(f"Pre-calibrations for overview acquisition failed: {e}")
-
-            logging.debug("Finish pre-calibrations.")
-
-        fastem_conf.configure_scanner(stream.emitter, fastem_conf.OVERVIEW_MODE, conf=scanner_conf)
-
-        logging.debug("Overlap is %s%%", overlap * 100)
-
-        def _pass_future_progress(sub_f, elapsed_time, remaining_time):
-            self._future.set_progress(remaining_time=remaining_time)
-
-        # Note, for debugging, it's possible to keep the intermediary tiles with log_path="./tile.ome.tiff"
-        self._sub_future = stitching.acquireTiledArea([stream], stage, area, overlap, registrar=REGISTER_IDENTITY,
-                                                      focusing_method=FocusingMethod.NONE, weaver=WEAVER_COLLAGE,
-                                                      log_path=file_pattern, centered_acq=centered_acq)
-        self._sub_future.add_update_callback(_pass_future_progress)
-        self._sub_future.can_pause = True
-
-        # Propagate pause/resume from the outer future to the sub-future.
-        # The sub-future's tile loop calls wait_if_paused(), so pausing it stops the
-        # stage from moving to the next tile. The outer future then signals its own
-        # _is_paused_event (via wait_if_paused()), which unblocks any caller of pause().
-        def _propagate_pause():
-            while not self._sub_future.done():
-                time.sleep(0.05)
-                if self._future.is_pause_requested and not self._sub_future.done():
-                    self._sub_future.pause()  # blocks until tile loop calls wait_if_paused()
-                    try:
-                        self._future.wait_if_paused()  # signals outer paused + blocks until resumed
-                    except CancelledError:
-                        # Outer future was cancelled while paused; resume the sub-future
-                        # so its own cancellation can propagate and complete cleanly.
-                        self._sub_future.resume()
-                        return
-                    if not self._sub_future.done():
-                        self._sub_future.resume()
-
-        threading.Thread(target=_propagate_pause, daemon=True).start()
 
         das = []
         try:
+            # Check there is enough RAM before referencing the stage and running the pre-calibrations,
+            # so that an overview which cannot be acquired fails immediately, without exposing the sample.
+            # The scanner is configured first, as the estimate depends on its FoV and resolution.
+            # The beam is kept blanked during this preflight: it is only unblanked by the final
+            # configuration, just before the acquisition.
+            preacq_conf = dict(scanner_conf or fastem_conf.SCANNER_CONFIG[fastem_conf.OVERVIEW_MODE])
+            preacq_conf["blanker"] = True
+            fastem_conf.configure_scanner(stream.emitter, fastem_conf.OVERVIEW_MODE, conf=preacq_conf)
+            mem_sufficient, mem_est = stitching.estimateTiledAcquisitionMemory(
+                [stream], stage, area, overlap, registrar=REGISTER_IDENTITY, weaver=WEAVER_COLLAGE,
+                centered_acq=centered_acq)
+            if not mem_sufficient:
+                raise stitching.InsufficientMemoryError(mem_est)
+
+            if reference_stage:
+                logging.debug("Referencing stage axes x and y.")
+                f = stage.reference({"x", "y"})
+                f.result(timeout=180)
+
+            if pre_calibrations:
+                if not all([scanner, multibeam, descanner, detector, ccd, beamshift, se_detector, ebeam_focus]):
+                    raise ValueError("To run pre-calibrations, all components need to be provided: "
+                                     "scanner, multibeam, descanner, detector, ccd, beamshift, se_detector, ebeam_focus")
+                # Move the stage such that the pre-calibrations are done to the left of the top left field,
+                # outside the region of acquisition to limit beam damage.
+                fov = stream.emitter.horizontalFoV.value
+                logging.debug("Start pre-calibration.")
+                xmin, _, _, ymax = Polygon(area).bounds
+                try:
+                    for i in range(3):  # try running the pre-calibrations 3 times
+                        # area is xmin, ymin, xmax, ymax, move to the left of xmin and above ymax
+                        pos = {'x': xmin - fov / 2 - i * 0.2 * fov,
+                               'y': ymax + fov / 2 + i * 0.2 * fov}
+                        f = stage.moveAbs(pos)
+                        f.result()
+
+                        logging.debug(f"Will run pre-calibrations at 'x': {pos['x']}, "
+                                      f"'y': {pos['y']}")
+                        try:
+                            _pre_calibrations_future = align(scanner, multibeam,
+                                                             descanner, detector,
+                                                             stage, ccd,
+                                                             beamshift, None,  # no need for the detector rotator
+                                                             se_detector, ebeam_focus,
+                                                             calibrations=pre_calibrations)
+                            _pre_calibrations_future.result()  # wait for the calibrations to be finished
+                            break  # if it successfully ran, do not try again
+                        except CancelledError:
+                            logging.debug("Cancelled acquisition pre-calibrations.")
+                            raise
+                        except Exception as err:
+                            logging.warning(f"Pre-calibration failed with error {err}, "
+                                            f"will try again at a slightly different position.")
+                except Exception as e:
+                    logging.error(f"Pre-calibrations for overview acquisition failed: {e}")
+
+                logging.debug("Finish pre-calibrations.")
+
+            fastem_conf.configure_scanner(stream.emitter, fastem_conf.OVERVIEW_MODE, conf=scanner_conf)
+
+            logging.debug("Overlap is %s%%", overlap * 100)
+
+            def _pass_future_progress(sub_f, elapsed_time, remaining_time):
+                self._future.set_progress(remaining_time=remaining_time)
+
+            # Note, for debugging, it's possible to keep the intermediary tiles with log_path="./tile.ome.tiff"
+            self._sub_future = stitching.acquireTiledArea([stream], stage, area, overlap, registrar=REGISTER_IDENTITY,
+                                                          focusing_method=FocusingMethod.NONE, weaver=WEAVER_COLLAGE,
+                                                          log_path=file_pattern, centered_acq=centered_acq)
+            self._sub_future.add_update_callback(_pass_future_progress)
+            self._sub_future.can_pause = True
+
+            # Propagate pause/resume from the outer future to the sub-future.
+            # The sub-future's tile loop calls wait_if_paused(), so pausing it stops the
+            # stage from moving to the next tile. The outer future then signals its own
+            # _is_paused_event (via wait_if_paused()), which unblocks any caller of pause().
+            def _propagate_pause():
+                while not self._sub_future.done():
+                    time.sleep(0.05)
+                    if self._future.is_pause_requested and not self._sub_future.done():
+                        self._sub_future.pause()  # blocks until tile loop calls wait_if_paused()
+                        try:
+                            self._future.wait_if_paused()  # signals outer paused + blocks until resumed
+                        except CancelledError:
+                            # Outer future was cancelled while paused; resume the sub-future
+                            # so its own cancellation can propagate and complete cleanly.
+                            self._sub_future.resume()
+                            return
+                        if not self._sub_future.done():
+                            self._sub_future.resume()
+
+            threading.Thread(target=_propagate_pause, daemon=True).start()
+
             das = self._sub_future.result()
         finally:
             # Set the immersion mode back to the current value which was stored before configuring the scanner.

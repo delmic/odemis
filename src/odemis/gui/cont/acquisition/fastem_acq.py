@@ -42,6 +42,7 @@ import wx
 
 from odemis import dataio, model
 from odemis.acq import align, fastem, stream, fastem_conf
+from odemis.acq.stitching import InsufficientMemoryError
 from odemis.acq.align import fastem as align_fastem
 from odemis.acq.align.fastem import Calibrations
 from odemis.acq.fastem import FastEMCalibration, ROASkipped, estimate_acquisition_time
@@ -79,6 +80,34 @@ CONTRAST = "Contrast"
 OVERVIEW_IMAGE = "Overview image"
 ASM_SERVICE_PATH_SYSTEM = "/mnt/asm_service/"
 ASM_SERVICE_PATH_SIM = "/home/ftpuser/asm_service/"
+
+
+def get_overview_failure_message(ex: Exception) -> str:
+    """
+    Make the status message to show when an overview (or TOA) acquisition failed.
+
+    :param ex: the exception raised by the acquisition.
+    :returns: the message, explaining the cause when it can be fixed by the user.
+    """
+    if isinstance(ex, InsufficientMemoryError):
+        # On two lines, as the status label doesn't wrap the text
+        return f"Acquisition failed: not enough memory ({ex.needed / 1024 ** 3:.0f} GB needed)."
+    return "Acquisition failed (see log panel)."
+
+
+def find_memory_error(batch_future: model.ProgressiveBatchFuture) -> InsufficientMemoryError | None:
+    """
+    Look for a sub-future of a batch which failed due to insufficient memory.
+    When a sub-future fails, the batch future cancels the other ones, and may end up cancelled
+    instead of reporting the error, so the sub-futures have to be checked to find the cause.
+
+    :param batch_future: the batch future, which is done.
+    :returns: the memory error of the first sub-future which failed with it, or None if there is none.
+    """
+    for f in batch_future.futures:
+        if f.done() and not f.cancelled() and isinstance(f.exception(), InsufficientMemoryError):
+            return f.exception()
+    return None
 
 
 class FastEMOverviewAcquiController(object):
@@ -604,10 +633,8 @@ class FastEMOverviewAcquiController(object):
             self._reset_acquisition_gui("Acquisition done.")
         except CancelledError:
             self._reset_acquisition_gui("Acquisition cancelled.")
-        except Exception:
-            self._reset_acquisition_gui(
-                "Acquisition failed (see log panel).", level=logging.WARNING
-            )
+        except Exception as ex:
+            self._reset_acquisition_gui(get_overview_failure_message(ex), level=logging.WARNING)
 
     @call_in_wx_main
     def _on_optical_autofocus_state(self, is_running: bool) -> None:
@@ -1016,6 +1043,8 @@ class FastEMSingleBeamAcquiController(object):
             update_window("Finished", theme.text_edit, success)
         except CancelledError:
             update_window("Cancelled", theme.text_warning, success)
+        except InsufficientMemoryError:
+            update_window("Failed: not enough memory", theme.text_error, success)
         except Exception:
             update_window("Failed", theme.text_error, success)
         finally:
@@ -1071,15 +1100,18 @@ class FastEMSingleBeamAcquiController(object):
                 level=logging.INFO,
             )
         except CancelledError:
-            self._reset_acquisition_gui(
-                f"Acquisition cancelled, estimated time is {estimated_time}."
-            )
-        except Exception:
+            mem_ex = find_memory_error(future)
+            if mem_ex:
+                logging.error("Acquisition failed: %s", mem_ex)
+                self._reset_acquisition_gui(get_overview_failure_message(mem_ex), level=logging.WARNING)
+            else:
+                self._reset_acquisition_gui(
+                    f"Acquisition cancelled, estimated time is {estimated_time}."
+                )
+        except Exception as ex:
             # leave the gauge, to give a hint on what went wrong.
             logging.exception("Acquisition failed")
-            self._reset_acquisition_gui(
-                "Acquisition failed (see log panel).", level=logging.WARNING
-            )
+            self._reset_acquisition_gui(get_overview_failure_message(ex), level=logging.WARNING)
         finally:
             # Update the overview streams in the main data model
             self._main_data_model.overview_streams.value = self.overview_streams

@@ -19,7 +19,8 @@ from odemis.acq.stitching._constants import REGISTER_GLOBAL_SHIFT, REGISTER_SHIF
 from odemis.acq.stitching._tiledacq_components import FocusingMethod, STITCH_SPEED
 from odemis.acq.stitching._tiledacq import (acquireTiledArea, acquireOverview, estimateOverviewTime,
                                             estimateTiledAcquisitionTime, estimateTiledAcquisitionMemory,
-                                            get_zstack_levels, get_tiled_bboxes, get_stream_based_bbox)
+                                            get_zstack_levels, get_tiled_bboxes, get_stream_based_bbox,
+                                            InsufficientMemoryError)
 from odemis.acq.stitching._registrar import *
 from odemis.acq.stitching._weaver import *
 from odemis.acq.stitching._simple import register, weave
