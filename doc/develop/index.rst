@@ -26,6 +26,7 @@ This document covers the main aspects of development with Odemis.
     plugins
     utils
     data-framework-setup-guide
+    telemetry
     microscope
     documentation
 ..    testing

@@ -73,6 +73,7 @@ magic.odm.yaml
 # To fill it, run ./util/getfluodb.py
 /install/linux/usr/share/odemis/fluodb/
 /install/linux/usr/share/odemis/datacollector.key
+/install/linux/usr/share/odemis/telemetry-upload.key
 
 # External drivers
 /src/odemis/driver/hitachi.py

@@ -71,7 +71,7 @@ S3_REGION = "eu-west-1"
 _CREDENTIALS_PATH = "/usr/share/odemis/datacollector.key"
 
 # Default paths
-_CONF_DIR = os.path.join(os.path.expanduser("~"), ".config", "odemis")
+_CONF_DIR = Path("/etc/odemis")
 _DEFAULT_QUEUE_DIR = Path("~/.local/share/odemis/dc_queue")
 
 _VALID_IMAGE_FORMATS = ("TIFF", "HDF5")
@@ -141,11 +141,12 @@ def _search_credentials() -> dict:
 class DataCollectorConfig:
     """Configuration of the data-collection framework.
 
-    Backed by a configparser INI file at ~/.config/odemis/data_sharing.config.
-    The file is read once, at initialisation. If it doesn't exist, it is created
-    with acquisition_analytics = false. Apart from this creation, the software
-    never modifies it: it is meant to be edited manually by a user, while Odemis
-    is not running.
+    Backed by a configparser INI file at /etc/odemis/data_sharing.config.
+    The file is created at the installation of the Debian package (if it
+    doesn't exist yet), with acquisition_analytics = false. The software
+    never modifies it: it is meant to be edited manually by an administrator,
+    while Odemis is not running. It is read once, at initialisation.
+    If the file is missing or cannot be read, the data sharing is disabled.
 
     Sections
     --------
@@ -155,28 +156,21 @@ class DataCollectorConfig:
                                  A missing or malformed value is read as false.
     """
     file_name: str = "data_sharing.config"
-    _DEFAULT_CONTENT = (
-        "[general]\n"
-        "# Organization accepts sharing acquisition-related data and interaction logs with Delmic (true / false).\n"
-        "acquisition_analytics = false\n"
-    )
 
     def __init__(self) -> None:
-        self.file_path = Path(_CONF_DIR) / self.file_name
+        self.file_path = _CONF_DIR / self.file_name
         self._cp = configparser.ConfigParser(interpolation=None)
         self._read()
 
     def _read(self) -> None:
-        """Read the config file, creating it with the default content if it doesn't exist."""
+        """Read the config file. If it doesn't exist, the default values are used."""
         if not self.file_path.exists():
-            try:
-                self.file_path.parent.mkdir(parents=True, exist_ok=True)
-                self.file_path.write_text(self._DEFAULT_CONTENT, encoding="utf-8")
-                os.chmod(str(self.file_path), 0o600)
-            except OSError:
-                logging.warning("Failed to create data sharing config %s", self.file_path, exc_info=True)
+            logging.info("Data sharing config %s not found, data sharing is disabled", self.file_path)
+            return
         try:
-            self._cp.read(self.file_path, encoding="utf-8")
+            # Open the file explicitly, to detect and log cases where it cannot be read (eg, permissions).
+            with self.file_path.open("r", encoding="utf-8") as f:
+                self._cp.read_file(f)
         except (configparser.Error, OSError, UnicodeDecodeError):
             logging.warning("Failed to read data sharing config %s", self.file_path, exc_info=True)
 

@@ -13,6 +13,9 @@ override_dh_auto_install:
 	@if [ ! -f install/linux/usr/share/odemis/datacollector.key ]; then \
 		echo "WARNING: Missing install/linux/usr/share/odemis/datacollector.key"; \
 	fi
+	@if [ ! -f install/linux/usr/share/odemis/telemetry-upload.key ]; then \
+		echo "WARNING: Missing install/linux/usr/share/odemis/telemetry-upload.key"; \
+	fi
 	python3 setup.py install --root debian/odemis --install-layout=deb
 
 override_dh_installdocs:
@@ -43,6 +46,8 @@ override_dh_installsystemd:
 	# Only enable/start the timer: the service must not be started at package installation, as
 	# it calls apt-get, while dpkg is running.
 	dh_installsystemd --name=odemis-channel-revert odemis-channel-revert.timer
+	# Same for the telemetry upload: only the timer is enabled/started.
+	dh_installsystemd --name=odemis-telemetry-upload odemis-telemetry-upload.timer
 
 override_dh_compress:
 	# make sure it doesn't compress example scripts and PDF files

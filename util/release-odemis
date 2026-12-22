@@ -32,11 +32,13 @@ if [ ! -d ~/development/pkg-native/odemis ]; then
      git clone https://github.com/delmic/odemis.git
 fi
 
-# Ensure datacollector key is present in the build tree before any release action.
-if [ ! -f ~/development/pkg-native/odemis/install/linux/usr/share/odemis/datacollector.key ]; then
-    echo "Missing required file: ~/development/pkg-native/odemis/install/linux/usr/share/odemis/datacollector.key"
-    exit 1
-fi
+# Ensure the S3 keys (datacollector and telemetry) are present in the build tree before any release action.
+for keyfile in datacollector.key telemetry-upload.key; do
+    if [ ! -f ~/development/pkg-native/odemis/install/linux/usr/share/odemis/$keyfile ]; then
+        echo "Missing required file: ~/development/pkg-native/odemis/install/linux/usr/share/odemis/$keyfile"
+        exit 1
+    fi
+done
 
 cd ~/development/odemis
 

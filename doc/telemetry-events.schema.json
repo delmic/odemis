@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.delmic.com/odemis/telemetry-events.schema.json",
+  "title": "Odemis telemetry event",
+  "description": "One line of a telemetry file uploaded by odemis-telemetry-upload (<YYYYMMDDTHHmmss>-<hostname>-<rand_hex_8>.json.zst). Each line is a JSON object representing one event. Apart from the timestamp, the values are the ones passed to odemis.util.telemetry.log(), with the TELEMETRY_ prefix of the journald fields removed and the keys converted to lower case. All values are strings, of at most 4096 bytes (longer values are truncated), and user names are removed from file paths. Events not listed here may appear (eg, added by newer versions of Odemis): readers should accept them, and ignore the events and arguments they do not know.",
+  "type": "object",
+  "required": ["timestamp", "event"],
+  "properties": {
+    "timestamp": {
+      "description": "Time at which the event was recorded, in UTC, ISO 8601 format with millisecond precision.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+      "examples": ["2026-10-09T14:30:00.123Z"]
+    },
+    "event": {
+      "description": "Name of the event. It defines which other keys are present.",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+    }
+  },
+  "propertyNames": {
+    "pattern": "^[a-z][a-z0-9_]*$"
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"event": {"const": "app_start"}}},
+      "then": {
+        "description": "An Odemis application (GUI or backend) has started.",
+        "properties": {
+          "component": {"$ref": "#/$defs/app_component"},
+          "microscope": {"$ref": "#/$defs/microscope"}
+        },
+        "required": ["component", "microscope"]
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "app_stop"}}},
+      "then": {
+        "description": "An Odemis application (GUI or backend) has stopped. It may be missing if the application crashed, or if the telemetry was disabled in the meantime.",
+        "properties": {
+          "component": {"$ref": "#/$defs/app_component"},
+          "microscope": {"$ref": "#/$defs/microscope"}
+        },
+        "required": ["component", "microscope"]
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "app_beat"}}},
+      "then": {
+        "description": "Heartbeat: an Odemis application (GUI or backend) is still running. Recorded every 10 minutes after app_start, until app_stop.",
+        "properties": {
+          "component": {"$ref": "#/$defs/app_component"},
+          "microscope": {"$ref": "#/$defs/microscope"}
+        },
+        "required": ["component", "microscope"]
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "version"}}},
+      "then": {
+        "description": "Version of a software component. Recorded at every start of the backend, once for Odemis, and once for the operating system.",
+        "properties": {
+          "component": {
+            "description": "Name of the software: \"odemis\", or the ID of the operating system (eg, \"ubuntu\").",
+            "type": "string",
+            "examples": ["odemis", "ubuntu"]
+          },
+          "number": {
+            "description": "Version number of the software (eg, \"3.9.2\" for Odemis, \"22.04\" for Ubuntu).",
+            "type": "string",
+            "examples": ["3.9.2", "22.04"]
+          }
+        },
+        "required": ["component", "number"]
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "exception"}}},
+      "then": {
+        "description": "An exception was logged with logging.exception() (or any error log with exception information), or was not caught.",
+        "properties": {
+          "type": {
+            "description": "Class of the exception, as displayed by Python in a backtrace (eg, \"ValueError\", \"odemis.model.HwError\").",
+            "type": "string"
+          },
+          "message": {
+            "description": "Content of the exception (ie, str(exception)), with every absolute file path replaced by \"[path]\" (except the system paths, such as /dev/ttyUSB0).",
+            "type": "string"
+          },
+          "location": {
+            "description": "File path and line number of the line which raised the exception (in the remote process, if the exception came from another Odemis container), as \"package/path.py:123\". The path is relative to the directory of the Python modules. If the file is not in such directory, only its name is kept, as \"[path]/name.py\". Empty if unknown.",
+            "type": "string",
+            "examples": ["odemis/driver/andorcam2.py:1712"]
+          },
+          "backtrace": {
+            "description": "Full backtrace, as displayed by Python, followed by the remote backtrace if available. Every absolute file path in the messages is replaced by \"[path]\", except the system paths (the frames, with the source file and code line, are kept). If too long, the beginning is clipped, so that the end (containing the line raising the exception) is kept.",
+            "type": "string"
+          }
+        },
+        "required": ["type", "message", "location", "backtrace"]
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "hw_metric"}}},
+      "then": {
+        "description": "Measurement of a hardware property (eg, the temperature of a camera sensor, recorded every 10 s).",
+        "properties": {
+          "component": {
+            "description": "Name of the hardware component, as in the microscope file.",
+            "type": "string",
+            "examples": ["Andor Zyla"]
+          },
+          "role": {
+            "description": "Role of the hardware component.",
+            "type": "string",
+            "examples": ["ccd"]
+          },
+          "property": {
+            "description": "Name of the property measured.",
+            "type": "string",
+            "examples": ["temperature"]
+          },
+          "value": {
+            "description": "Value of the property, as a decimal number.",
+            "type": "string",
+            "examples": ["-65.0"]
+          },
+          "unit": {
+            "description": "Unit of the value (eg, \"C\" for degree Celsius).",
+            "type": "string",
+            "examples": ["C"]
+          }
+        },
+        "required": ["component", "role", "property", "value", "unit"]
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "telemetry_state"}}},
+      "then": {
+        "description": "The telemetry consent was changed in the GUI. Note that while the telemetry is disabled, no event is recorded, so the deactivation events are the last ones before a period without data.",
+        "properties": {
+          "state": {
+            "description": "New state: active or deactive when the default (system-wide) consent is set, session_active or session_deactive when it is only overridden for the current session.",
+            "enum": ["active", "deactive", "session_active", "session_deactive"]
+          }
+        },
+        "required": ["state"]
+      }
+    },
+    {
+      "if": {"properties": {"event": {"const": "telemetry_truncated"}}},
+      "then": {
+        "description": "Added by the uploader as the last line of a file which was truncated because it was above 100 MB.",
+        "properties": {
+          "dropped": {
+            "description": "Number of events dropped, as a decimal number.",
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "examples": ["1234"]
+          }
+        },
+        "required": ["dropped"]
+      }
+    }
+  ],
+  "additionalProperties": {"type": "string"},
+  "$defs": {
+    "app_component": {
+      "description": "The Odemis application.",
+      "enum": ["gui", "backend"]
+    },
+    "microscope": {
+      "description": "Role of the microscope, as defined in the microscope file (eg, \"sparc2\", \"meteor\").",
+      "type": "string",
+      "examples": ["sparc2"]
+    }
+  }
+}

@@ -30,7 +30,7 @@ from typing import Tuple
 import numpy
 from odemis import model, util, dataio
 from odemis.model import HwError, oneway
-from odemis.util import img
+from odemis.util import img, telemetry
 import os
 import queue
 import random
@@ -1712,6 +1712,8 @@ class AndorCam2(model.DigitalCamera):
         self.temperature._value = temp
         self.temperature.notify(self.temperature.value)
         logging.debug("Temperature of %s is %d°C (%s)", self.name, temp, AndorV2DLL.temp_code[status])
+        telemetry.log("hw_metric", component=self.name, role=self.role, property="temperature",
+                      value="%.1f" % (temp,), unit="C")
 
     def _setFanSpeed(self, speed, force=False):
         """

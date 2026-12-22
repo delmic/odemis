@@ -184,6 +184,9 @@ class MainFrame(wx.Frame):
             wx.ID_ANY, "Report a problem..."
         )
         data_sharing_menu = wx.Menu()
+        self.menu_item_telemetry_status = data_sharing_menu.Append(
+            wx.ID_ANY, "Telemetry"
+        )
         self.menu_item_data_sharing_status = data_sharing_menu.Append(
             wx.ID_ANY, "Acquisition analytics"
         )
