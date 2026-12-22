@@ -36,6 +36,7 @@ from odemis.acq.move import MicroscopePostureManager
 from odemis.gui import conf
 from odemis.gui.conf.data import get_hw_settings_config
 from odemis.gui.log import observe_comp_state
+from odemis.gui.cont.actuators import EBeamFocusLinkedStage
 from odemis.gui.model import (
     CALIBRATION_1,
     CALIBRATION_2,
@@ -272,6 +273,11 @@ class MainGUIData(object):
         # Indicates whether the microscope is milling
         self.is_milling = model.BooleanVA(False)
 
+        # Indicates whether the e-beam focus follows the stage Z moves requested by the GUI, to keep
+        # the e-beam in focus. Only has an effect on the SPARCv2, if there is a stage with a z axis
+        # and an e-beam focus (see EBeamFocusLinkedStage).
+        self.ebeam_focus_stage_linked = model.BooleanVA(False)
+
         # Probability (0->1) that the acquired data is collected by the DataCollector.
         # Updated by the GUI whenever the data sharing settings are changed.
         self.data_collection_probability = model.FloatContinuous(
@@ -345,6 +351,15 @@ class MainGUIData(object):
                 attrname = self._ROLE_TO_ATTR[crole]
                 if getattr(self, attrname) is None:
                     raise KeyError("Microscope (%s) is missing the '%s' component" % (self.role, crole))
+
+            # On the SPARCv2, the stage Z is moved by the mirror auto-alignment, so the e-beam focus
+            # needs to follow it. The stage is wrapped, so that every stage move from the GUI
+            # moves the e-beam focus accordingly, when the user has linked them.
+            if (self.role == "sparc2" and self.stage and "z" in self.stage.axes
+                and self.ebeam_focus and "z" in self.ebeam_focus.axes):
+                self.stage = EBeamFocusLinkedStage(self.stage, self.ebeam_focus,
+                                                   self.ebeam_focus_stage_linked)
+
             # Add project_path string VA to notify when `cryo` projects change
             config = conf.get_acqui_conf()
             pj_last_path = config.get("project", "pj_last_path")

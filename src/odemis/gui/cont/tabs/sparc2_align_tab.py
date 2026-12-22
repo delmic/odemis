@@ -58,7 +58,7 @@ from odemis.gui.cont.stream_bar import StreamBarController
 from odemis.gui.cont.tabs._constants import MIRROR_AXES_LS, MIRROR_ONPOS_RADIUS, get_mirror_pos_parked
 from odemis.gui.cont.tabs.tab import Tab
 from odemis.gui.util import call_in_wx_main, wxlimit_invocation
-from odemis.gui.util.widgets import AxisConnector, ProgressiveFutureConnector
+from odemis.gui.util.widgets import AxisConnector, ProgressiveFutureConnector, VigilantAttributeConnector
 from odemis.gui.util.wx_adapter import fix_static_text_clipping
 from odemis.util import almost_equal, driver, limit_invocation, spot, units
 
@@ -858,6 +858,14 @@ class Sparc2AlignTab(Tab):
             self.panel.gauge_auto_align.SetRange(100)
             self.panel.btn_auto_align.Bind(wx.EVT_BUTTON, self._on_btn_auto_align)
             self._mirror_auto_align_future = model.InstantaneousFuture()
+            self.panel.btn_link_ebeam_focus_stage.Show(True)
+            # The e-beam focus is moved by main_data.stage (an EBeamFocusLinkedStage), when the stage Z
+            # is moved from the GUI (in any tab)
+            self._ebeam_focus_link_vac = VigilantAttributeConnector(
+                main_data.ebeam_focus_stage_linked,
+                self.panel.btn_link_ebeam_focus_stage,
+                events=wx.EVT_BUTTON,
+            )
             logging.debug("Mirror auto-alignment enabled.")
 
 
@@ -930,10 +938,25 @@ class Sparc2AlignTab(Tab):
         currently running this will cancel it. Otherwise it launches a new
         mirror alignment using the current values from the auto-alignment
         settings (search range and max iterations).
+        If the stage Z is not linked to the e-beam focus, the user is notified and
+        no alignment is started.
         The button label is updated to indicate the running/cancellable state.
         """
         if self._mirror_auto_align_future.running():
             self._mirror_auto_align_future.cancel()
+            return
+        # The auto-alignment moves the stage Z, so the e-beam focus must follow it
+        if not self.tab_data_model.main.ebeam_focus_stage_linked.value:
+            dlg = wx.MessageDialog(
+                None,
+                "The stage Z is not linked to the e-beam focus.\n\n"
+                "Before starting the auto-alignment, first verify the SEM focus, "
+                "then link the stage Z to the e-beam focus.",
+                "Auto-alignment not possible",
+                wx.OK | wx.ICON_INFORMATION,
+            )
+            dlg.ShowModal()
+            dlg.Destroy()
             return
         self.panel.gauge_auto_align.SetValue(0)
         mirror_md = self.tab_data_model.main.mirror.getMetadata()
@@ -966,6 +989,7 @@ class Sparc2AlignTab(Tab):
         self._mirror_auto_align_future.add_update_callback(self._on_auto_align_update)
         self._mirror_auto_align_future.add_done_callback(self._on_auto_align_done)
         self.panel.btn_auto_align.SetLabel("Cancel")
+        self.panel.btn_link_ebeam_focus_stage.Enable(False)
 
     def _on_auto_align_update(self, future, start, end):
         """
@@ -983,8 +1007,8 @@ class Sparc2AlignTab(Tab):
         Callback invoked when the auto-alignment task finishes.
 
         Retrieves the future result to surface any exceptions and logs the outcome.
-        Always resets the auto-alignment button label back to "Auto align" (via wx.CallAfter)
-        so the GUI returns to the idle state.
+        Always resets the auto-alignment button label back to "Auto align" and re-enables
+        the e-beam focus link button (via wx.CallAfter) so the GUI returns to the idle state.
 
         :param f: (concurrent.futures.Future) Future returned by parabolic_mirror_alignment
                   (or a ProgressiveFuture). Calling f.result() will re-raise any
@@ -1000,6 +1024,7 @@ class Sparc2AlignTab(Tab):
         finally:
             self._mirror_auto_align_future = model.InstantaneousFuture()
             wx.CallAfter(self.panel.btn_auto_align.SetLabel, "Auto align")
+            wx.CallAfter(self.panel.btn_link_ebeam_focus_stage.Enable, True)
 
     def _on_fbdet1_should_update(self, should_update):
         if should_update:
@@ -1234,6 +1259,7 @@ class Sparc2AlignTab(Tab):
 
             self.panel.pnl_mirror.Show(True)
             if self._support_mirror_auto_align:
+                self.panel.btn_link_ebeam_focus_stage.Show(True)
                 self.panel.btn_auto_align.Show(True)
                 self.panel.gauge_auto_align.Show(True)
 
@@ -1265,6 +1291,7 @@ class Sparc2AlignTab(Tab):
                 self._mirror_settings_controller.enable(False)
             self.panel.pnl_mirror.Show(True)
             if self._support_mirror_auto_align:
+                self.panel.btn_link_ebeam_focus_stage.Show(True)
                 self.panel.btn_auto_align.Show(True)
                 self.panel.gauge_auto_align.Show(True)
 
@@ -1522,6 +1549,7 @@ class Sparc2AlignTab(Tab):
                 self._mirror_settings_controller.enable(False)
             self.panel.pnl_mirror.Show(True)
             # Even if the mirror auto-alignment is supported, we don't support it in Tunnel mode.
+            self.panel.btn_link_ebeam_focus_stage.Show(False)
             self.panel.btn_auto_align.Show(False)
             self.panel.gauge_auto_align.Show(False)
 

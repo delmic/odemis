@@ -15,8 +15,13 @@ Odemis is distributed in the hope that it will be useful, but WITHOUT ANY WARRAN
 You should have received a copy of the GNU General Public License along with Odemis. If not, see http://www.gnu.org/licenses/.
 '''
 
-from typing import Dict, Tuple, Optional
+import copy
+import threading
+from concurrent.futures import CancelledError, Future
+from typing import Any, Callable, Dict, Optional, Set, Tuple
 
+from odemis import model
+from odemis.model import CancellableFuture, CancellableThreadPoolExecutor, isasync
 from odemis.gui.util.widgets import VigilantAttributeConnector
 from odemis.gui.comp.combo import ComboBox
 import logging
@@ -248,3 +253,235 @@ class ActuatorController(object):
 
         # everything else we don't process
         event.Skip()
+
+
+class EBeamFocusLinkedStage(model.Actuator):
+    """
+    Stage wrapper, used by the GUI in place of the stage, which keeps the e-beam in focus when the
+    stage is moved along Z by the GUI, as long as the "linked" VA is True.
+
+    For each move involving the Z axis, the stage and e-beam focus positions are read just before
+    the move. Once the stage move is over (successfully or not), the actual stage Z shift is
+    measured, and the e-beam focus is moved to the absolute position: initial focus + shift * factor.
+    Using the actual shift (instead of the requested one) keeps the focus correct even if the move
+    was cancelled, failed, or clipped by the hardware.
+
+    As only the moves requested via this wrapper are followed, moving the stage from another
+    software (eg, the SEM user interface) doesn't affect the e-beam focus, and if that software
+    also links the focus to the stage Z, the focus is not moved twice.
+
+    All the requests (moves and referencing) are executed one at a time, in order, so that the
+    position read before a move is not changed by a previous move still running.
+
+    If the focus move fails, the "linked" VA is set to False, as the focus is not anymore in sync
+    with the stage, and the move request fails. The user has to refocus and link again.
+    """
+
+    def __init__(
+        self,
+        stage: model.Actuator,
+        ebeam_focus: model.Actuator,
+        linked: model.BooleanVA,
+        factor: float = 1.0,
+    ) -> None:
+        """
+        :param stage: The sample stage to wrap, with a z axis.
+        :param ebeam_focus: The e-beam focus, with a z axis (the working distance).
+        :param linked: When True, the e-beam focus follows the stage Z moves.
+        :param factor: The e-beam focus shift for a stage Z shift of 1 m. Typically 1 or -1,
+        depending on the direction of the stage Z axis compared to the working distance. With 1,
+        the stage Z is expected to increase away from the pole-piece.
+        :raises ValueError: If the factor is 0, or the stage has no z axis.
+        """
+        if factor == 0:
+            raise ValueError("factor must not be 0")
+        if "z" not in stage.axes:
+            raise ValueError("Stage %s has no z axis" % (stage.name,))
+        if "z" not in ebeam_focus.axes:
+            raise ValueError("E-beam focus %s has no z axis" % (ebeam_focus.name,))
+
+        self._stage = stage
+        self._ebeam_focus = ebeam_focus
+        self._linked = linked
+        self._factor = factor
+
+        axes = {}
+        for an, ax in stage.axes.items():
+            axes[an] = copy.deepcopy(ax)
+            axes[an].canUpdate = False  # moves are queued, not replaced
+
+        # Same name and role as the stage, so that it can be used everywhere in place of the stage
+        model.Actuator.__init__(self, stage.name, stage.role, axes=axes, dependencies={"under": stage})
+
+        # Takes care of executing the requests asynchronously, one at a time
+        self._executor = CancellableThreadPoolExecutor(max_workers=1)
+
+        # Duplicate the VAs, which are identical (position, speed, referenced, affects, state...),
+        # but keep the component hierarchy of the wrapper.
+        for vaname, va in model.getVAs(stage).items():
+            if vaname not in ("dependencies", "children"):
+                setattr(self, vaname, va)
+
+    # The metadata is the one of the stage
+    def getMetadata(self) -> Dict[str, Any]:
+        return self._stage.getMetadata()
+
+    def updateMetadata(self, md: Dict[str, Any]) -> None:
+        self._stage.updateMetadata(md)
+
+    def terminate(self) -> None:
+        """
+        Stop the requests in progress. The stage itself is not terminated, as it's not owned.
+        """
+        if self._executor:
+            self.stop()
+            self._executor.shutdown()
+            self._executor = None
+        super().terminate()
+
+    @isasync
+    def moveRel(self, shift: Dict[str, float], **kwargs) -> Future:
+        """
+        :param shift: The relative shift to be made, per axis
+        :param **kwargs: passed to the stage moveRel()
+        """
+        if not shift:
+            return model.InstantaneousFuture()
+        self._checkMoveRel(shift)
+        f = self._create_future()
+        return self._executor.submitf(f, self._do_move, f, self._stage.moveRel, shift, kwargs)
+
+    @isasync
+    def moveAbs(self, pos: Dict[str, float], **kwargs) -> Future:
+        """
+        :param pos: The absolute position to move to, per axis
+        :param **kwargs: passed to the stage moveAbs()
+        """
+        if not pos:
+            return model.InstantaneousFuture()
+        self._checkMoveAbs(pos)
+        f = self._create_future()
+        return self._executor.submitf(f, self._do_move, f, self._stage.moveAbs, pos, kwargs)
+
+    @isasync
+    def reference(self, axes: Set[str]) -> Future:
+        """
+        Reference the stage axes, after the previous requests are over. The e-beam focus is not
+        moved, as referencing typically moves the stage far away (and the position afterwards
+        cannot be compared to the position before).
+        :param axes: The axes to reference
+        """
+        if not axes:
+            return model.InstantaneousFuture()
+        self._checkReference(axes)
+        f = self._create_future()
+        return self._executor.submitf(f, self._run_stage_request, f, self._stage.reference, axes, {})
+
+    def stop(self, axes: Optional[Set[str]] = None) -> None:
+        """
+        Cancel all the pending requests, and stop the stage.
+        """
+        if self._executor:
+            self._executor.cancel()
+        self._stage.stop(axes)
+
+    def _create_future(self) -> CancellableFuture:
+        """
+        :return: a future able to cancel the stage request it's running
+        """
+        f = CancellableFuture()
+        f._moving_lock = threading.Lock()  # taken while starting/cancelling the stage request
+        f._must_stop = threading.Event()  # set when cancellation is requested
+        f._running_subf = None
+        f.task_canceller = self._cancel_request
+        return f
+
+    def _cancel_request(self, future: CancellableFuture) -> bool:
+        """
+        Cancel the stage request of the given future. If the e-beam focus is being moved, it's
+        not cancelled, so that the focus stays in sync with the actual stage position.
+        :param future: the future of the request to cancel
+        :return: True, as the request will stop at the latest after the focus move
+        """
+        # Set before taking the lock, so that a stage request about to start sees it
+        future._must_stop.set()
+        with future._moving_lock:
+            if future._running_subf is not None:
+                future._running_subf.cancel()
+        return True
+
+    def _run_stage_request(self, future: CancellableFuture, func: Callable[..., Future],
+                           arg: Any, kwargs: Dict[str, Any]) -> None:
+        """
+        Start a request on the stage, and wait for it to be over.
+        :param future: the future of the request
+        :param func: the stage method starting the request
+        :param arg: the argument of func
+        :param kwargs: the keyword arguments of func
+        :raises CancelledError: if the request was cancelled
+        """
+        with future._moving_lock:
+            if future._must_stop.is_set():
+                raise CancelledError()
+            future._running_subf = func(arg, **kwargs)
+        future._running_subf.result()
+
+    def _do_move(self, future: CancellableFuture, func: Callable[..., Future],
+                 arg: Dict[str, float], kwargs: Dict[str, Any]) -> None:
+        """
+        Move the stage, and if the e-beam focus follows the stage, move the e-beam focus by the
+        actual stage Z shift.
+        :param future: the future of the request
+        :param func: the stage method starting the move (moveRel or moveAbs)
+        :param arg: the shift or position of the move
+        :param kwargs: the keyword arguments of func
+        :raises CancelledError: if the request was cancelled
+        :raises Exception: if the stage move or the e-beam focus move failed
+        """
+        if "z" not in arg or not self._linked.value:
+            self._run_stage_request(future, func, arg, kwargs)
+            return
+
+        # Read the positions before the move, as the reference for the actual shift. As the
+        # requests are run one at a time, no other move (via this wrapper) can change them.
+        stage_z_start = self._stage.position.value["z"]
+        focus_z_start = self._ebeam_focus.position.value["z"]
+        try:
+            self._run_stage_request(future, func, arg, kwargs)
+        finally:
+            # Even if the stage move failed or was cancelled, it might have partially moved
+            self._follow_stage_z(stage_z_start, focus_z_start)
+
+        if future._must_stop.is_set():
+            # Cancelled, but the stage move couldn't be stopped, or the cancel came during the focus
+            # move => report it as cancelled (as the future already is)
+            raise CancelledError()
+
+    def _follow_stage_z(self, stage_z_start: float, focus_z_start: float) -> None:
+        """
+        Move the e-beam focus according to the actual stage Z shift since the start of the move.
+        If the focus doesn't follow the stage anymore (eg, the user unlinked it during the move),
+        nothing is done.
+        :param stage_z_start: the stage Z position before the move
+        :param focus_z_start: the e-beam focus position before the move
+        :raises Exception: if the stage position couldn't be read, or the focus move failed.
+        In such case, the "linked" VA is set to False.
+        """
+        if not self._linked.value:
+            logging.debug("E-beam focus unlinked during the stage move, not moving it")
+            return
+
+        try:
+            stage_shift = self._stage.position.value["z"] - stage_z_start
+            if stage_shift == 0:
+                return
+            focus_z = focus_z_start + stage_shift * self._factor
+            logging.debug("Moving e-beam focus to %s m to follow the stage Z shift of %s m",
+                          focus_z, stage_shift)
+            self._ebeam_focus.moveAbs({"z": focus_z}).result()
+        except Exception:
+            logging.error("Failed to move the e-beam focus to follow the stage Z, "
+                          "it's not following the stage anymore: refocus and link again")
+            # The GUI is updated via the VA connector
+            self._linked.value = False
+            raise
