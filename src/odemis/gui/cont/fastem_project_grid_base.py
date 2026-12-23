@@ -22,7 +22,7 @@ Odemis. If not, see http://www.gnu.org/licenses/.
 import logging
 from abc import ABCMeta, abstractmethod
 from functools import partial
-from typing import List
+from typing import List, Optional
 
 import wx
 from wx.grid import (
@@ -371,6 +371,8 @@ class GridBase(Grid):
         self.initialized = False  # Flag to track if grid has been initialized
         self._row_shape_points_sub_callback = {}
         self._row_shape_selected_sub_callback = {}
+        # Row of the last row label clicked without Shift, start of a Shift + click range selection
+        self._selection_anchor_row: Optional[int] = None
         self.Bind(EVT_GRID_CELL_CHANGING, self._on_cell_changing)
         self.Bind(EVT_GRID_LABEL_LEFT_CLICK, self._on_label_left_click)
         # Bind the cell click event
@@ -407,6 +409,7 @@ class GridBase(Grid):
         self.rows.clear()
         self._row_shape_points_sub_callback.clear()
         self._row_shape_selected_sub_callback.clear()
+        self._selection_anchor_row = None
         self.AutoSizeColumns()
 
     def _deselect_row_shapes(self):
@@ -414,14 +417,53 @@ class GridBase(Grid):
         for row in self.rows:
             row.roa.shape.selected.value = False
 
+    def _select_all_rows(self):
+        """
+        Selects all the rows and their shapes. wx would select all the grid as a block of
+        cells, which is not reported by GetSelectedRows(), so each row is selected instead.
+        """
+        self.ClearSelection()
+        for row_obj in self.rows:
+            self.SelectRow(row_obj.index, addToSelected=True)
+            row_obj.roa.shape.selected.value = True
+        if self.rows:
+            self.rows[0].roa.shape.cnvs.request_drawing_update()
+
     def _on_label_left_click(self, evt):
-        """Handles the event when a column label is left-clicked."""
+        """
+        Handles the event when a label is left-clicked. Clicking a row label selects the
+        row and its shape. Shift + click selects the range of rows from the row label
+        previously clicked, and Ctrl + Shift + click adds that range to the selection.
+        Clicking the top-left corner selects all the rows.
+        """
         row, col = evt.GetRow(), evt.GetCol()
-        if col == -1:
+        if col != -1:  # Column label
+            evt.Skip()
+            return
+        if row < 0:  # Top-left corner
+            # Don't skip the event, so that wx doesn't do its own selection
+            self._select_all_rows()
+            return
+
+        if not evt.ShiftDown() or self._selection_anchor_row is None:
+            self._selection_anchor_row = row
             row_obj = self.rows[row]
             row_obj.roa.shape.selected.value = True
             row_obj.roa.shape.cnvs.request_drawing_update()
-        evt.Skip()
+            if not evt.ShiftDown():
+                evt.Skip()  # Let wx select the row (or add/remove it from the selection with Ctrl)
+                return
+
+        # wx would select the range from the grid cursor (which is not moved by clicking the
+        # row labels), instead of the previously clicked row => select the range here, and
+        # don't skip the event, so that wx doesn't do its own selection.
+        anchor = min(self._selection_anchor_row, self.GetNumberRows() - 1)
+        if not evt.ControlDown():
+            self.ClearSelection()
+        for r in range(min(anchor, row), max(anchor, row) + 1):
+            self.SelectRow(r, addToSelected=True)
+            self.rows[r].roa.shape.selected.value = True
+        self.rows[row].roa.shape.cnvs.request_drawing_update()
 
     def _on_cell_changing(self, evt):
         """Handles the event when a cell's value is about to change."""
@@ -651,25 +693,51 @@ class GridBase(Grid):
         event = RowChangedEvent(self.GetId(), None)
         wx.PostEvent(self, event)
 
-    def move_rows_up(self, rows):
+    def move_rows_up(self, rows: List[int]) -> None:
         """
-        Moves the specified rows up by one position.
+        Moves the specified rows up by one position, and selects them at their new position.
+        See _move_rows() for details.
 
         :param rows: List of row indices to move.
         """
-        for row in sorted(rows):
-            if row > 0:
-                self.swap_rows(row, row - 1)
+        self._move_rows(rows, -1)
 
-    def move_rows_down(self, rows):
+    def move_rows_down(self, rows: List[int]) -> None:
         """
-        Moves the specified rows down by one position.
+        Moves the specified rows down by one position, and selects them at their new position.
+        See _move_rows() for details.
 
         :param rows: List of row indices to move.
         """
-        for row in sorted(rows, reverse=True):
-            if row < self.GetNumberRows() - 1:
-                self.swap_rows(row, row + 1)
+        self._move_rows(rows, 1)
+
+    def _move_rows(self, rows: List[int], step: int) -> None:
+        """
+        Moves the specified rows by one position, and selects them at their new position.
+        A block of rows moves together (keeping its order), and a row which cannot move
+        (at the top/bottom, or blocked by another moved row which cannot move) stays in place.
+
+        :param rows: List of row indices to move.
+        :param step: -1 to move the rows up, 1 to move them down.
+        """
+        if not rows:
+            return
+
+        # Move first the rows closest to the destination, so that the rows behind can follow
+        new_rows = set()
+        for row in sorted(rows, reverse=(step > 0)):
+            target = row + step
+            if 0 <= target < self.GetNumberRows() and target not in new_rows:
+                self.swap_rows(row, target)
+                new_rows.add(target)
+            else:
+                new_rows.add(row)
+
+        # Keep the same rows selected, at their new position
+        self.ClearSelection()
+        for row in sorted(new_rows):
+            self.SelectRow(row, addToSelected=True)
+        self.MakeCellVisible(min(new_rows) if step < 0 else max(new_rows), 0)
 
     def delete_rows(self, rows):
         """

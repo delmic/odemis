@@ -547,6 +547,10 @@ class SparcAcquisitionGUIData(MicroscopyGUIData):
         assert main.microscope is not None
         MicroscopyGUIData.__init__(self, main)
 
+        # Either one view, or all the views available (which depend on the streams present)
+        self.viewLayout = model.IntEnumerated(VIEW_LAYOUT_ONE,
+                                              choices={VIEW_LAYOUT_ONE, VIEW_LAYOUT_DYNAMIC})
+
         # more tools: for selecting the sub-region of acquisition
 
         self.tool.choices = {
@@ -605,6 +609,13 @@ class SparcAcquisitionGUIData(MicroscopyGUIData):
 
         # Set of current acquisition recipes. It is saved as MD_ACQ_RECIPES metadata of the acquired streams.
         self.recipes = set()
+
+        # ROI manager: shared VA which stores all EditableShape (ROIs) drawn in the SEM view
+        self.shapes = model.ListVA([])
+        # Shared VA which stores the shape to copy object of a canvas
+        self.shape_to_copy = model.VigilantAttribute(None, readonly=True)
+        # Toggle between Sparc2ROIManagerScanPatternsTab and Sparc2ROIManagerROIsTab
+        self.active_roi_manager_tab = model.VAEnumerated(None, choices={None: ""})
 
 
 class ChamberGUIData(MicroscopyGUIData):
