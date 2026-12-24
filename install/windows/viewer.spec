@@ -3,7 +3,7 @@
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 
 def get_lib_tiff():
@@ -144,6 +144,20 @@ def get_scipy_special_imports():
         return []
     return ['scipy.special.cython_special']
 
+def get_arpolarimetry_data():
+    """
+    arpolarimetry loads its data files (eg, files/McPeak.yml) via pkg_resources,
+    which PyInstaller doesn't detect, so they must be collected explicitly.
+    It's an optional dependency, so it's fine if it's not installed.
+    """
+    try:
+        import arpolarimetry
+    except ImportError:
+        print("arpolarimetry not found, AR polarimetry will not be available")
+        return []
+    return collect_data_files("arpolarimetry")
+
+
 def get_version():
     """ Write the current version of Odemis to a txt file and tell PyInstaller where to find it """
     import odemis
@@ -208,7 +222,8 @@ a = Analysis(
     pathex=['.'],
     binaries=None,
     # Add some plugins by default
-    datas=[('../../plugins/spike_remove.py', './plugins'), ('../../plugins/merge_RGB.py', './plugins')],
+    datas=[('../../plugins/spike_remove.py', './plugins'), ('../../plugins/merge_RGB.py', './plugins')]
+          + get_arpolarimetry_data(),
     hiddenimports=[
         'cairo',
         'odemis.acq.align.keypoint',  # Not used in standard, but could be used by plugins
