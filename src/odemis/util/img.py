@@ -646,18 +646,20 @@ def getYXFromZYX(data, zIndex=0):
 
     elif d.ndim > 2:
         d.shape = d.shape[-3:]  # raise ValueError if it will not work
+        nz = d.shape[0]
         d = d[zIndex]  # Remove z
 
         # Handle updating metadata
         pxs = d.metadata.get(model.MD_PIXEL_SIZE)
         pos = d.metadata.get(model.MD_POS)
         if pxs is not None and pos is not None and len(pxs) == 3:
-            height = d.shape[0] * pxs[2]  # ZYX order
+            # MD_POS is the center of the stack, so the center of the first slice is (nz - 1) / 2 slices below
+            z_shift = (zIndex - (nz - 1) / 2) * pxs[2]
             if len(pos) == 3:
-                d.metadata[model.MD_POS] = (pos[0], pos[1], pos[2] - height / 2 + zIndex * pxs[2])
+                d.metadata[model.MD_POS] = (pos[0], pos[1], pos[2] + z_shift)
             else:
                 logging.warning("Centre Position metadata missing third dimension. Assuming 0.")
-                d.metadata[model.MD_POS] = (pos[0], pos[1], -height / 2 + zIndex * pxs[2])
+                d.metadata[model.MD_POS] = (pos[0], pos[1], z_shift)
 
     return d
 

@@ -1481,6 +1481,23 @@ class TestGetYXFromZYX(unittest.TestCase):
         with self.assertRaises(ValueError):
             img.getYXFromZYX(data)
 
+    def test_get_yx_from_zyx_position(self):
+        """
+        Verify that MD_POS of each slice is the center of that slice.
+        """
+        md = {model.MD_POS: (1e-3, 2e-3, 10e-6), model.MD_PIXEL_SIZE: (1e-7, 1e-7, 1e-6)}
+        data = model.DataArray(numpy.zeros((5, 20, 30), dtype=numpy.uint8), metadata=md)
+
+        # 5 slices of 1 µm, centered around Z = 10 µm
+        for z_index, exp_z in enumerate((8e-6, 9e-6, 10e-6, 11e-6, 12e-6)):
+            pos = img.getYXFromZYX(data, z_index).metadata[model.MD_POS]
+            numpy.testing.assert_allclose(pos, (1e-3, 2e-3, exp_z))
+
+        # Without Z position, it's assumed to be centered around 0
+        data.metadata[model.MD_POS] = (1e-3, 2e-3)
+        pos = img.getYXFromZYX(data, 0).metadata[model.MD_POS]
+        numpy.testing.assert_allclose(pos, (1e-3, 2e-3, -2e-6))
+
 
 class TestEnsure2DImage(unittest.TestCase):
 
